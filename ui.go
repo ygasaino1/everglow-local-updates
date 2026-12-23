@@ -71,47 +71,78 @@ func draw(lines ...string) {
 
 type row struct{ text, color string }
 
-// choose shows a scrollable list. It returns the selected index and the key
-// that was pressed, which is "enter" or one of extra.
+// choose shows a scrollable list. It returns the selected row's index (-1 if
+// there is none) and the key pressed: "enter", "quit" or one of extra.
+// "/" starts a fuzzy filter, during which typed characters go to the query.
 func choose(header []string, rows []row, footer string, start int, extra ...string) (int, string) {
 	sel, top := start, 0
+	filtering, query := false, ""
 	for {
 		w, h := termSize()
-		height := max(h-len(header)-4, 3)
-		sel = max(0, min(sel, len(rows)-1))
+		height := max(h-len(header)-5, 3)
+		shown := filter(rows, query)
+		sel = max(0, min(sel, len(shown)-1))
 		if sel < top {
 			top = sel
 		}
 		if sel >= top+height {
 			top = sel - height + 1
 		}
-		lines := append(append([]string{}, header...), "")
-		for i := top; i < min(top+height, len(rows)); i++ {
-			mark := "  "
-			style := rows[i].color
+		top = max(0, min(top, len(shown)-1))
+		lines := append([]string{}, header...)
+		if filtering {
+			lines = append(lines, fmt.Sprintf("%s/%s_%s  %d/%d", bold, query, reset, len(shown), len(rows)))
+		} else {
+			lines = append(lines, "")
+		}
+		for i := top; i < min(top+height, len(shown)); i++ {
+			mark, style := "  ", rows[shown[i]].color
 			if i == sel {
 				mark, style = "> ", style+invert
 			}
-			lines = append(lines, mark+style+fit(rows[i].text, w-3))
+			lines = append(lines, mark+style+fit(rows[shown[i]].text, w-3))
 		}
-		draw(append(lines, "", dim+fit(footer, w-1))...)
-		switch k := <-keys; k {
-		case "up":
+		help := footer + " · / filter"
+		if filtering {
+			help = "type to filter · ↑↓ move · Enter select · Esc clear"
+		}
+		draw(append(lines, "", dim+fit(help, w-1))...)
+
+		current := -1
+		if sel < len(shown) {
+			current = shown[sel]
+		}
+		switch k := <-keys; {
+		case k == "up":
 			sel--
-		case "down":
+		case k == "down":
 			sel++
-		case "pgup":
+		case k == "pgup":
 			sel -= height
-		case "pgdn":
+		case k == "pgdn":
 			sel += height
-		case "enter":
-			return sel, k
-		case "quit":
-			return sel, k
+		case k == "quit":
+			return current, k
+		case k == "enter":
+			if current >= 0 || !filtering {
+				return current, k
+			}
+		case filtering:
+			switch {
+			case k == "esc" || k == "back" && query == "":
+				filtering, query, sel = false, "", max(current, 0)
+			case k == "back":
+				r := []rune(query)
+				query, sel = string(r[:len(r)-1]), 0
+			case utf8.RuneCountInString(k) == 1 && k >= " ":
+				query, sel = query+k, 0
+			}
+		case k == "/":
+			filtering, sel = true, 0
 		default:
 			for _, e := range extra {
 				if k == e {
-					return sel, k
+					return current, k
 				}
 			}
 		}

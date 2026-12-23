@@ -11,6 +11,12 @@ using PC1's `.everglow-updates/hashes.json` as HEAD. PC1 is only ever read.
 2. On PC2, open `\\PC1\<share>` in Explorer once to sign in.
 3. Close the game and launcher, then run `everglow-sync.exe` on PC2.
 
+## Choosing folders
+
+The target defaults to the folder `everglow-sync.exe` is in. A folder that is
+neither empty nor a game folder can still be chosen with `c`; check the report
+before accepting. Press `/` in any list to fuzzy-filter it.
+
 ## Modes
 
 - **Sync** trusts PC2's manifest. A file is hashed only when size, time or the

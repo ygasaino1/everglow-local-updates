@@ -48,6 +48,10 @@ func loadSettings() (s settings) {
 
 func run() string {
 	cfg := loadSettings()
+	exeDir := ""
+	if exe, err := os.Executable(); err == nil {
+		exeDir = filepath.Dir(exe)
+	}
 	step := 0
 	var src *core.Source
 	var plan *core.Plan
@@ -61,7 +65,7 @@ func run() string {
 			}
 			cfg.Source, step = dir, 1
 		case 1: // target folder
-			dir, result := browse("Step 2/4 · Game folder on THIS PC", cfg.Target, func(d string) error { return checkTarget(cfg.Source, d) })
+			dir, result := browse("Step 2/4 · Game folder on THIS PC", defaultTarget(cfg.Source, exeDir, cfg.Target), true, func(d string) error { return checkTarget(cfg.Source, d) })
 			if result == "quit" {
 				return "Cancelled."
 			}
@@ -76,7 +80,7 @@ func run() string {
 				{"Repair  hash every file on this PC against the source (slow)", yellow}}
 			has := core.HasManifest(cfg.Target)
 			if !has {
-				rows = rows[1:]
+				rows = []row{{"Full copy  no usable manifest here: check every file and copy what differs", yellow}}
 			}
 			i, k := choose([]string{bold + "Step 3/4 · Mode"}, rows, "Enter select · Backspace back · q quit", 0, "back", "q")
 			switch k {
@@ -176,7 +180,7 @@ func pickSource(last string) (string, bool) {
 			}
 			start = v
 		}
-		dir, result := browse("Step 1/4 · Source folder", start, func(d string) error {
+		dir, result := browse("Step 1/4 · Source folder", start, false, func(d string) error {
 			_, err := core.LoadSource(d)
 			return err
 		})
@@ -262,6 +266,27 @@ func findShare() (string, bool) {
 	return `\\` + hosts[i] + `\` + list[j], true
 }
 
+// defaultTarget prefers the folder the updater sits in.
+func defaultTarget(source, exeDir, last string) string {
+	if exeDir != "" && (last == "" || checkTarget(source, exeDir) == nil) {
+		return exeDir
+	}
+	return last
+}
+
+var errSameFolder = errors.New("this is the source folder")
+
+// isSelf reports whether path is the running updater.
+func isSelf(path string) bool {
+	exe, err := os.Executable()
+	if err != nil {
+		return false
+	}
+	a, e1 := os.Stat(exe)
+	b, e2 := os.Stat(path)
+	return e1 == nil && e2 == nil && os.SameFile(a, b)
+}
+
 func checkTarget(source, dir string) error {
 	a, e1 := os.Stat(source)
 	b, e2 := os.Stat(dir)
@@ -269,22 +294,29 @@ func checkTarget(source, dir string) error {
 		return e2
 	}
 	if e1 == nil && os.SameFile(a, b) || strings.EqualFold(filepath.Clean(source), filepath.Clean(dir)) {
-		return errors.New("this is the source folder")
+		return errSameFolder
 	}
 	for _, marker := range []string{core.StateDir, "Wow.exe", core.StageDir} {
 		if _, err := os.Stat(filepath.Join(dir, marker)); err == nil {
 			return nil
 		}
 	}
-	if list, err := os.ReadDir(dir); err == nil && len(list) == 0 {
-		return nil
+	list, err := os.ReadDir(dir)
+	if err != nil {
+		return err
 	}
-	return errors.New("not a game folder and not empty")
+	for _, e := range list {
+		if !isSelf(filepath.Join(dir, e.Name())) {
+			return errors.New("not a game folder and not empty")
+		}
+	}
+	return nil
 }
 
 // browse lets the user walk folders and continue only from a valid one.
-// The result is "ok", "leave" (back past the top) or "quit".
-func browse(title, dir string, check func(string) error) (string, string) {
+// With override, a readable folder that fails check can still be chosen,
+// except the source itself. The result is "ok", "leave" or "quit".
+func browse(title, dir string, override bool, check func(string) error) (string, string) {
 	if dir != "" {
 		dir = filepath.Clean(dir)
 	}
@@ -292,7 +324,7 @@ func browse(title, dir string, check func(string) error) (string, string) {
 	for {
 		var names []string
 		status := yellow + "Pick a drive, or press p to type a path"
-		valid := false
+		valid := false // whether c continues
 		if dir == "" {
 			names = drives()
 		} else {
@@ -303,12 +335,18 @@ func browse(title, dir string, check func(string) error) (string, string) {
 					names = append(names, e.Name())
 				}
 			}
-			if err == nil {
+			readable := err == nil
+			if readable {
 				err = check(dir)
 			}
-			if valid = err == nil; valid {
+			switch {
+			case err == nil:
+				valid = true
 				status = green + "● Ready: press c to continue with this folder"
-			} else {
+			case override && readable && !errors.Is(err, errSameFolder):
+				valid = true
+				status = yellow + "● " + err.Error() + ": press c to use it anyway"
+			default:
 				status = yellow + "● Not usable: " + err.Error()
 			}
 		}
@@ -321,7 +359,7 @@ func browse(title, dir string, check func(string) error) (string, string) {
 		sel = 0
 		switch k {
 		case "enter":
-			if len(names) > 0 {
+			if i >= 0 && i < len(names) {
 				dir = filepath.Join(dir, names[i])
 			}
 		case "back":
@@ -342,7 +380,7 @@ func browse(title, dir string, check func(string) error) (string, string) {
 				dir = filepath.Clean(v)
 			}
 		case "r":
-			sel = i
+			sel = max(i, 0)
 		default:
 			return "", "quit"
 		}
@@ -423,8 +461,10 @@ func report(p *core.Plan) string {
 	if len(rows) == 0 {
 		rows = []row{{"Already up to date. Accept to record the source's version.", green}}
 	}
+	at := 0
 	for {
-		_, k := choose(header, rows, "↑↓ PgUp PgDn scroll · y accept · Backspace back · q quit", 0, "y", "back", "q")
+		i, k := choose(header, rows, "↑↓ PgUp PgDn scroll · y accept · Backspace back · q quit", at, "y", "back", "q")
+		at = max(i, 0)
 		switch {
 		case k == "y" && !short:
 			return "go"
