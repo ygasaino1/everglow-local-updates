@@ -8,22 +8,25 @@ def render(size):
     small = size <= 32  # fewer details and bigger letters stay legible
     grad = Image.new("RGBA", (S, S))
     d = ImageDraw.Draw(grad)
+    stops = [(232, 141, 108), (217, 115, 82), (170, 78, 50)]  # main color: #d97352
     for y in range(S):
-        t = y / (S - 1)
-        d.line([(0, y), (S, y)], fill=tuple(int(a + (b - a) * t) for a, b in zip((28, 110, 82), (6, 30, 32))) + (255,))
+        t = y / (S - 1) * 2
+        a, b = stops[:2] if t <= 1 else stops[1:]
+        u = t if t <= 1 else t - 1
+        d.line([(0, y), (S, y)], fill=tuple(int(p + (q - p) * u) for p, q in zip(a, b)) + (255,))
     mask = Image.new("L", (S, S), 0)
     ImageDraw.Draw(mask).rounded_rectangle([0, 0, S - 1, S - 1], radius=200, fill=255)
     img = Image.new("RGBA", (S, S))
     img.paste(grad, mask=mask)
     d = ImageDraw.Draw(img)
     if not small:
-        d.rounded_rectangle([44, 44, S - 45, S - 45], radius=164, outline=(232, 190, 92, 255), width=28)
+        d.rounded_rectangle([44, 44, S - 45, S - 45], radius=164, outline=(255, 255, 255, 255), width=28)
     target = S * (0.86 if small else 0.72)
     font = ImageFont.truetype(FONT, 500)
     l, t, r, b = font.getbbox("EG")
     font = ImageFont.truetype(FONT, int(500 * target / (r - l)))
     l, t, r, b = font.getbbox("EG")
-    d.text(((S - (r - l)) / 2 - l, (S - (b - t)) / 2 - t), "EG", font=font, fill=(255, 214, 112, 255))
+    d.text(((S - (r - l)) / 2 - l, (S - (b - t)) / 2 - t), "EG", font=font, fill=(255, 255, 255, 255))
     return img.resize((size, size), Image.LANCZOS)
 
 sizes = [16, 24, 32, 48, 64, 128, 256]
