@@ -16,6 +16,9 @@ import (
 	"github.com/ygasaino1/everglow-local-updates/internal/core"
 )
 
+// version is set by the release build.
+var version = "dev"
+
 func main() {
 	restore, err := initConsole()
 	if err != nil {
@@ -155,7 +158,7 @@ func pickSource(last string) (string, bool) {
 		}
 		n := len(rows)
 		rows = append(rows, row{"Search the LAN for shared folders", ""}, row{`Type a path (like \\PC1\Everglow)`, ""})
-		i, k := choose([]string{bold + "Step 1/4 · Source folder on the other PC"}, rows, "Enter select · q quit", 0, "q")
+		i, k := choose([]string{bold + "everglow-sync " + version + " · Step 1/4 · Source folder on the other PC"}, rows, "Enter select · q quit", 0, "q")
 		if k != "enter" {
 			return "", false
 		}

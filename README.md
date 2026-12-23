@@ -35,3 +35,10 @@ using PC1's `.everglow-updates/hashes.json` as HEAD. PC1 is only ever read.
 
 The TUI, share discovery (`net view`, English Windows) and launcher behavior on
 PC2 need testing on real Windows machines.
+
+## Download and release
+
+Get `everglow-sync.exe` from the repository's **Releases** page. To publish a new one:
+
+    git tag v0.2.0
+    git push origin v0.2.0
