@@ -5,8 +5,8 @@ Guide for coding agents. User-facing behavior is described in `README.md`.
 ## What this is
 
 `everglow-sync`: a Windows terminal app (Go, standard library only) that updates
-PC2's World of Warcraft "Everglow" folder from PC1 over an SMB share, so that
-only PC1 downloads updates from the internet.
+PC2's World of Warcraft "Everglow" folder from PC1 over the LAN, so that only
+PC1 downloads updates from the internet. PC1 runs `serve`; PC2 pulls.
 
 Assumed environment: PC2 has a slow hard disk and is on Wi-Fi. Favor sequential
 I/O, resumable transfers and as little rehashing as possible.
@@ -18,10 +18,14 @@ I/O, resumable transfers and as little rehashing as possible.
 | `internal/core/manifest.go` | Manifest parsing, path safety, source validation |
 | `internal/core/plan.go` | `Scan`: compares target with source, produces the plan |
 | `internal/core/apply.go` | `Apply`: resumable download, verify, swap, commit |
-| `main.go` | TUI flow: source, target, mode, scan, report, transfer, summary |
+| `internal/core/chunk.go` | Content-defined chunking and the chunk list cache |
+| `internal/core/delta.go` | Rebuilds a file from old chunks and fetched ranges |
+| `internal/core/remote.go` | `Remote`: what the engine needs from a source |
+| `internal/lan/` | HTTP server and client, pairing code, UDP discovery |
+| `main.go` | TUI flow for both serve and update |
 | `ui.go` | Key reading, drawing, list widget, text input |
 | `fuzzy.go` | `/` filter |
-| `console_windows.go` | Console modes, shares, disk space, process check |
+| `console_windows.go` | Console modes, disk space, process check |
 | `console_other.go` | Stubs so the app builds and runs on Linux for testing |
 | `assets/` | Icon and version resource sources |
 
@@ -36,7 +40,8 @@ folder is unverified.
 
 ## Invariants (do not break)
 
-1. Never write to the source.
+1. The server only reads the game files; it writes just its own
+   `.everglow-sync/` (chunk cache and pairing code). It serves only manifest paths.
 2. Reject manifest paths that escape the game folder or touch state folders.
 3. Delete only files listed in the target's previous manifest and absent from
    HEAD. Compare paths case-insensitively.
@@ -47,7 +52,12 @@ folder is unverified.
 7. The source must be unchanged between scan and commit.
 
 Processing one file at a time is deliberate: it saves disk space and gives up
-rollback. Discuss with the owner before changing this or any invariant.
+rollback.
+
+Chunking parameters and the gear table define the cache and wire format. Change
+them only together with the cache folder name and the API path (`/v1/`).
+
+Discuss with the owner before changing this or any invariant.
 
 ## Build and test
 
@@ -76,8 +86,8 @@ app version and file properties. Tag only when the owner wants a release.
 
 ## Known gaps
 
-- LAN discovery scans only the local /24.
-- Share listing parses `net view` output and assumes English Windows.
+- Traffic is unencrypted HTTP; the pairing code is sent in clear text.
+- Discovery uses UDP broadcast, which some networks block.
 - Little automated coverage of the TUI, none of the Windows-specific code.
 
 ## Working with the owner

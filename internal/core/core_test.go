@@ -5,6 +5,8 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"io"
+	"math/rand"
 	"os"
 	"path/filepath"
 	"testing"
@@ -32,8 +34,37 @@ func install(t *testing.T, root string, files map[string]string) {
 	put(t, statePath(root, "installed.json"), `{"version":"1"}`)
 }
 
+type dirRemote struct{ root string }
+
+func (d dirRemote) State(context.Context) ([]byte, []byte, error) {
+	s, err := LoadSource(d.root)
+	if err != nil {
+		return nil, nil, err
+	}
+	return s.Raw, s.Installed, nil
+}
+
+func (d dirRemote) Open(_ context.Context, p string, from, n int64) (io.ReadCloser, error) {
+	f, err := os.Open(full(d.root, p))
+	if err != nil {
+		return nil, err
+	}
+	return struct {
+		io.Reader
+		io.Closer
+	}{io.NewSectionReader(f, from, n), f}, nil
+}
+
+func (d dirRemote) Chunks(ctx context.Context, p string) ([]Chunk, error) {
+	s, err := LoadSource(d.root)
+	if err != nil {
+		return nil, err
+	}
+	return Index(ctx, d.root, p, s.Files[p])
+}
+
 func scan(t *testing.T, src, dst string, repair bool) *Plan {
-	s, err := LoadSource(src)
+	s, err := Fetch(context.Background(), dirRemote{src})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -100,5 +131,46 @@ func TestRejectsEscapingPaths(t *testing.T) {
 		if safePath(p) == nil {
 			t.Errorf("accepted %q", p)
 		}
+	}
+}
+
+func TestDelta(t *testing.T) {
+	defer func(n int64) { DeltaMin = n }(DeltaMin)
+	DeltaMin = 1 << 20
+	r := rand.New(rand.NewSource(1))
+	block := func(n int) string { b := make([]byte, n); r.Read(b); return string(b) }
+	old := block(8 << 20)
+	new := old[:1<<20] + block(100<<10) + old[1<<20:6<<20] + old[7<<20:] + block(300<<10)
+	src, dst := t.TempDir(), t.TempDir()
+	install(t, dst, map[string]string{"big": old})
+	install(t, src, map[string]string{"big": new})
+	// Resume in the middle of a delta.
+	put(t, filepath.Join(dst, StageDir, "staging", fmt.Sprintf("%x.part", sha256.Sum256([]byte(new)))), new[:3<<20])
+
+	var fetched int64
+	if err := Apply(context.Background(), scan(t, src, dst, false), func(p Progress) { fetched = p.Fetched }); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := os.ReadFile(full(dst, "big")); string(got) != new {
+		t.Fatal("wrong content")
+	}
+	if fetched == 0 || fetched > 2<<20 {
+		t.Fatalf("fetched %d bytes", fetched)
+	}
+	sum := fmt.Sprintf("%x", sha256.Sum256([]byte(new)))
+	if _, ok := ReadCache(dst, sum, int64(len(new))); !ok {
+		t.Fatal("chunk list not kept")
+	}
+
+	// A wrong cached list for the old file must fall back to a full download.
+	third := new + block(10)
+	install(t, src, map[string]string{"big": third})
+	list, _ := ReadCache(dst, sum, int64(len(new)))
+	list[0], list[1] = list[1], list[0]
+	list[0].N, list[1].N = list[1].N, list[0].N
+	WriteCache(dst, sum, list)
+	apply(t, scan(t, src, dst, false))
+	if got, _ := os.ReadFile(full(dst, "big")); string(got) != third {
+		t.Fatal("fallback failed")
 	}
 }

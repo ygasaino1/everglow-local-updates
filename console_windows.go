@@ -76,28 +76,6 @@ func gameRunning() bool {
 	return err == nil && (strings.Contains(s, `"wow.exe"`) || strings.Contains(s, `"everglow launcher.exe"`))
 }
 
-// shares lists the disk shares that host exposes to the current user.
-func shares(host string) ([]string, error) {
-	out, err := exec.Command("net", "view", `\\`+host).CombinedOutput()
-	if err != nil {
-		return nil, err
-	}
-	var list []string
-	table := false
-	for _, l := range strings.Split(string(out), "\n") {
-		l = strings.TrimRight(l, "\r ")
-		if strings.HasPrefix(l, "---") {
-			table = true
-			continue
-		}
-		// Columns are separated by runs of spaces; "Disk" is the English type name.
-		if i := strings.Index(l, "  "); table && i > 0 && strings.HasPrefix(strings.TrimLeft(l[i:], " "), "Disk") {
-			list = append(list, l[:i])
-		}
-	}
-	return list, nil
-}
-
 func drives() []string {
 	var d []string
 	for c := 'C'; c <= 'Z'; c++ {

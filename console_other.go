@@ -3,7 +3,6 @@
 package main
 
 import (
-	"errors"
 	"os"
 	"os/exec"
 )
@@ -26,7 +25,4 @@ func termSize() (int, int)           { return 80, 25 }
 func keepAwake() func()              { return func() {} }
 func freeSpace(string) (int64, bool) { return 0, false }
 func gameRunning() bool              { return false }
-func shares(string) ([]string, error) {
-	return nil, errors.New("share listing needs Windows")
-}
-func drives() []string { return []string{"/"} }
+func drives() []string               { return []string{"/"} }

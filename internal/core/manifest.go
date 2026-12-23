@@ -4,6 +4,7 @@ package core
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -68,7 +69,7 @@ func parseManifest(raw []byte) (Manifest, error) {
 
 // Source is a validated snapshot of the source's state.
 type Source struct {
-	Root      string
+	Remote    Remote // nil for a local snapshot
 	Raw       []byte // hashes.json, verbatim
 	Installed []byte // installed.json, verbatim
 	Files     Manifest
@@ -96,12 +97,12 @@ func LoadSource(root string) (*Source, error) {
 			}
 		}
 	}
-	return &Source{root, raw, inst, files}, nil
+	return &Source{Raw: raw, Installed: inst, Files: files}, nil
 }
 
-// Unchanged reports an error if the source moved since it was loaded.
-func (s *Source) Unchanged() error {
-	n, err := LoadSource(s.Root)
+// Unchanged reports an error if the source moved since it was fetched.
+func (s *Source) Unchanged(ctx context.Context) error {
+	n, err := Fetch(ctx, s.Remote)
 	if err != nil {
 		return fmt.Errorf("source is not ready: %w", err)
 	}

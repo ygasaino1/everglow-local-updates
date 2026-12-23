@@ -20,15 +20,12 @@ func TestFilter(t *testing.T) {
 }
 
 func TestCheckTarget(t *testing.T) {
-	src, dst := t.TempDir(), t.TempDir()
-	if err := checkTarget(src, dst); err != nil {
+	dir := t.TempDir()
+	if err := checkTarget(dir); err != nil {
 		t.Fatal("empty folder:", err)
 	}
-	if checkTarget(src, src) != errSameFolder {
-		t.Fatal("source accepted")
-	}
-	os.WriteFile(filepath.Join(dst, "other"), nil, 0o644)
-	if checkTarget(src, dst) == nil {
+	os.WriteFile(filepath.Join(dir, "other"), nil, 0o644)
+	if checkTarget(dir) == nil {
 		t.Fatal("non-empty folder shown as ready")
 	}
 }

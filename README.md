@@ -2,14 +2,33 @@
 
 Update a second PC's game folder over the LAN, so only one PC spends internet data.
 
-PC1 runs the launcher. PC2 runs `everglow-sync.exe`, which copies what differs,
-using PC1's `.everglow-updates/hashes.json` as HEAD. PC1 is only ever read.
+PC1 runs the launcher and then `everglow-sync.exe` in **serve** mode. PC2 runs
+the same `.exe` and pulls what differs, using PC1's
+`.everglow-updates/hashes.json` as HEAD. No Windows file sharing is needed.
 
 ## Setup
 
-1. On PC1, share the game folder **read-only** (a dedicated local account is best).
-2. On PC2, open `\\PC1\<share>` in Explorer once to sign in.
-3. Close the game and launcher, then run `everglow-sync.exe` on PC2.
+1. On PC1, let the launcher finish, then start `everglow-sync.exe`, choose
+   **Share this PC's game folder** (or run `everglow-sync.exe serve "C:\path"`).
+2. Allow it through Windows Firewall on **private networks** only.
+3. On PC2, close the game, run `everglow-sync.exe`, choose **Update this PC**,
+   pick PC1 and type the 6-digit pairing code it shows.
+
+## Large files
+
+Changed files of 16 MB or more are split into content-defined chunks (about
+256 KB). PC2 fetches only chunks its old copy lacks, rebuilds the file and
+checks its SHA-256, falling back to a full download if that fails. Chunk lists
+are cached in `.everglow-sync/chunks/`, named after each file's hash. PC1
+indexes large files in the background when serving starts, so the first run
+reads most of the game data once.
+
+## Security
+
+PC1 serves only files listed in its manifest, read-only, to clients that have
+the pairing code (stored in `.everglow-sync/code`; delete it to get a new one).
+Traffic is **not encrypted**. Use it only on a network you trust, and do not
+forward port 47800 (TCP, and UDP for discovery) to the internet.
 
 ## Choosing folders
 
@@ -25,12 +44,13 @@ before accepting. Press `/` in any list to fuzzy-filter it.
 
 ## Safety
 
-- Files are processed one at a time into `.everglow-sync/`, verified by SHA-256,
-  then renamed into place. Extra space needed is about the largest changed file.
+- Files are processed one at a time into `.everglow-sync/staging/`, verified by
+  SHA-256, then renamed into place.
 - Lost connections are retried; partial downloads resume on the next run.
 - An interrupted run leaves a mix of old and new files. **Run it again before
   playing.** `installed.json` is only updated once everything has finished.
 - Only files listed in PC2's previous manifest are ever deleted.
+- Do not run the launcher on PC1 while PC2 is updating.
 
 ## Build
 
@@ -39,8 +59,8 @@ before accepting. Press `/` in any list to fuzzy-filter it.
 
 ## Not yet tested
 
-The TUI, share discovery (`net view`, English Windows) and launcher behavior on
-PC2 need testing on real Windows machines.
+Serve mode, LAN discovery and the firewall prompt on real Windows machines, and
+launcher behavior on PC2.
 
 ## Download and release
 

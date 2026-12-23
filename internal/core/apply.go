@@ -22,6 +22,7 @@ type Progress struct {
 	Done, All         int64
 	Index, Count      int
 	Status            string // non-empty while retrying or verifying
+	Fetched           int64  // bytes received from the source so far
 }
 
 // RetryWait is the pause between attempts when the source is unreachable.
@@ -32,10 +33,10 @@ var errMismatch = errors.New("downloaded data does not match the source manifest
 // Apply carries out the plan one file at a time. It is safe to cancel or kill
 // at any point: run Scan and Apply again to finish.
 func Apply(ctx context.Context, p *Plan, report func(Progress)) error {
-	if err := p.Source.Unchanged(); err != nil {
+	if err := p.Source.Unchanged(ctx); err != nil {
 		return err
 	}
-	stage := filepath.Join(p.Target, StageDir)
+	stage := filepath.Join(p.Target, StageDir, "staging")
 	for _, d := range []string{stage, filepath.Join(p.Target, StateDir)} {
 		if err := os.MkdirAll(d, 0o755); err != nil {
 			return err
@@ -54,7 +55,12 @@ func Apply(ctx context.Context, p *Plan, report func(Progress)) error {
 	}
 
 	all, _ := p.Totals()
-	var done int64
+	var done, fetched int64
+	inner := report
+	report = func(pr Progress) {
+		pr.Fetched = fetched
+		inner(pr)
+	}
 	for i, c := range p.Changes {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -71,9 +77,22 @@ func Apply(ctx context.Context, p *Plan, report func(Progress)) error {
 			delete(local, c.Path)
 		} else {
 			part := filepath.Join(stage, strings.ToLower(c.Entry.SHA256)+".part")
-			err := download(ctx, full(p.Source.Root, c.Path), part, c.Entry, pr, report)
-			if errors.Is(err, errMismatch) { // one clean retry
-				err = download(ctx, full(p.Source.Root, c.Path), part, c.Entry, pr, report)
+			count := func(n int) { fetched += int64(n) }
+			plain := func(ctx context.Context, from int64) (io.ReadCloser, error) {
+				r, err := p.Source.Remote.Open(ctx, c.Path, from, c.Entry.Size-from)
+				if err != nil {
+					return nil, err
+				}
+				return counted{r, count}, nil
+			}
+			open, list := delta(ctx, p, c, local, pr, report, count)
+			if open == nil {
+				open = plain
+			}
+			err := download(ctx, open, part, c.Entry, pr, report)
+			if errors.Is(err, errMismatch) { // one clean retry, without reusing old data
+				list = nil
+				err = download(ctx, plain, part, c.Entry, pr, report)
 			}
 			if err != nil {
 				return fmt.Errorf("%s: %w", c.Path, err)
@@ -94,6 +113,9 @@ func Apply(ctx context.Context, p *Plan, report func(Progress)) error {
 				}
 			}
 			local[c.Path] = c.Entry
+			if list != nil { // saves chunking this file next time
+				_ = WriteCache(p.Target, c.Entry.SHA256, list)
+			}
 			done += c.Entry.Size
 		}
 		if err := save(); err != nil {
@@ -102,7 +124,7 @@ func Apply(ctx context.Context, p *Plan, report func(Progress)) error {
 	}
 
 	// Commit: only now claim the source's version.
-	if err := p.Source.Unchanged(); err != nil {
+	if err := p.Source.Unchanged(ctx); err != nil {
 		return err
 	}
 	if err := writeAtomic(statePath(p.Target, "installed.json"), p.Source.Installed); err != nil {
@@ -111,13 +133,65 @@ func Apply(ctx context.Context, p *Plan, report func(Progress)) error {
 	if err := writeAtomic(statePath(p.Target, "hashes.json"), p.Source.Raw); err != nil {
 		return err
 	}
+	PruneCache(p.Target, p.Source.Files)
+	// Also removes partial files left by earlier versions.
+	old, _ := filepath.Glob(filepath.Join(p.Target, StageDir, "*.part"))
+	for _, f := range old {
+		_ = os.Remove(f)
+	}
 	return os.RemoveAll(stage)
+}
+
+type counted struct {
+	io.ReadCloser
+	add func(int)
+}
+
+func (c counted) Read(p []byte) (int, error) {
+	n, err := c.ReadCloser.Read(p)
+	c.add(n)
+	return n, err
+}
+
+// delta returns an opener that reuses the target's old copy of the file, and the
+// new file's chunk list. Both are nil if a plain download should be used.
+func delta(ctx context.Context, p *Plan, c Change, local Manifest, pr Progress,
+	report func(Progress), count func(int)) (opener, []Chunk) {
+	if c.Kind != Replace || c.Entry.Size < DeltaMin || c.OldSize < DeltaMin {
+		return nil, nil
+	}
+	pr.Status = "waiting for the source's chunk list"
+	report(pr)
+	list, err := p.Source.Remote.Chunks(ctx, c.Path)
+	if err != nil || !ValidChunks(list, c.Entry.Size) {
+		return nil, nil
+	}
+	dst := full(p.Target, c.Path)
+	var old []Chunk
+	ok := false
+	if e, known := local[c.Path]; known {
+		old, ok = ReadCache(p.Target, e.SHA256, c.OldSize)
+	}
+	if !ok {
+		pr.Status = "indexing the old file"
+		report(pr)
+		if old, _, err = ChunkFile(ctx, dst); err != nil {
+			return nil, list
+		}
+	}
+	segs := segments(old, list)
+	return func(ctx context.Context, from int64) (io.ReadCloser, error) {
+		return &deltaReader{ctx: ctx, segs: segs, pos: from, old: dst, fetched: count,
+			fetch: func(ctx context.Context, from, n int64) (io.ReadCloser, error) {
+				return p.Source.Remote.Open(ctx, c.Path, from, n)
+			}}, nil
+	}, list
 }
 
 // download fills part from src, resuming what is already there, and returns
 // nil only when its size and SHA-256 match e. Lost connections are retried
 // until ctx is cancelled.
-func download(ctx context.Context, src, part string, e Entry, pr Progress, report func(Progress)) error {
+func download(ctx context.Context, open opener, part string, e Entry, pr Progress, report func(Progress)) error {
 	f, err := os.OpenFile(part, os.O_CREATE|os.O_RDWR, 0o644)
 	if err != nil {
 		return err
@@ -142,7 +216,7 @@ func download(ctx context.Context, src, part string, e Entry, pr Progress, repor
 	}
 	base := pr.Done
 	for have < e.Size {
-		n, readErr, writeErr := pull(ctx, src, f, h, have, e.Size, func(now int64) {
+		n, readErr, writeErr := pull(ctx, open, f, h, have, e.Size, func(now int64) {
 			pr.FileDone, pr.Done, pr.Status = now, base+now, ""
 			report(pr)
 		})
@@ -176,15 +250,12 @@ func download(ctx context.Context, src, part string, e Entry, pr Progress, repor
 	return f.Close()
 }
 
-func pull(ctx context.Context, src string, dst io.Writer, h hash.Hash, have, size int64, tick func(int64)) (int64, error, error) {
-	in, err := os.Open(src)
+func pull(ctx context.Context, open opener, dst io.Writer, h hash.Hash, have, size int64, tick func(int64)) (int64, error, error) {
+	in, err := open(ctx, have)
 	if err != nil {
 		return have, err, nil
 	}
 	defer in.Close()
-	if _, err := in.Seek(have, io.SeekStart); err != nil {
-		return have, err, nil
-	}
 	buf := make([]byte, 1<<20)
 	for have < size {
 		if err := ctx.Err(); err != nil {
