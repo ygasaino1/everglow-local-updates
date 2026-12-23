@@ -23,6 +23,8 @@ func main() {
 	restore, err := initConsole()
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "needs an interactive terminal:", err)
+		fmt.Fprintln(os.Stderr, "Press Enter to close.")
+		fmt.Scanln()
 		os.Exit(1)
 	}
 	os.Stdout.WriteString("\x1b[?1049h\x1b[?25l")
@@ -120,14 +122,48 @@ func run() string {
 				notice(red+"The game or launcher is running", "Close it, then accept again.")
 				continue
 			}
+			started := time.Now()
 			err := transfer(plan)
 			if err == nil {
-				return fmt.Sprintf("Done. %d changes applied; this PC now matches the source.", len(plan.Changes))
+				return summary(plan, time.Since(started))
 			}
 			if !notice(red+"Stopped before finishing", err.Error(), "Finished files are kept. Press Enter to scan again, q to quit.") {
 				return "Stopped: " + err.Error() + "\nRun again to continue; partial downloads are resumed."
 			}
 			step = 3
+		}
+	}
+}
+
+// summary stays on screen until dismissed, so that a double-clicked window
+// does not vanish on completion.
+func summary(p *core.Plan, took time.Duration) string {
+	var count [3]int
+	for _, c := range p.Changes {
+		count[c.Kind]++
+	}
+	download, _ := p.Totals()
+	msg := fmt.Sprintf("Done. %d changes applied; this PC now matches the source.", len(p.Changes))
+	drainKeys()
+	draw(bold+green+"✓ Completed", "", msg, "",
+		fmt.Sprintf("%s+%d added  %s~%d replaced  %s-%d deleted", green, count[0], yellow, count[1], red, count[2]),
+		fmt.Sprintf("%s in %s", size(download), took.Round(time.Second)),
+		"", dim+"Press Enter to close")
+	for {
+		switch <-keys {
+		case "enter", "esc", "q", "quit":
+			return msg
+		}
+	}
+}
+
+// drainKeys discards keys pressed before a screen was shown.
+func drainKeys() {
+	for {
+		select {
+		case <-keys:
+		default:
+			return
 		}
 	}
 }
@@ -143,6 +179,7 @@ func notice(title string, text ...string) bool {
 			r = r[n:]
 		}
 	}
+	drainKeys()
 	draw(append(lines, "", dim+"Enter continue · q quit")...)
 	for {
 		switch <-keys {
