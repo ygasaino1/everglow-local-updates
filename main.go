@@ -32,6 +32,9 @@ func main() {
 	}
 	os.Stdout.WriteString("\x1b[?1049h\x1b[?25l")
 	go readKeys()
+	if w := loadConfig(configPath()); len(w) > 0 {
+		notice(yellow+"Problems in "+configName, w...)
+	}
 	var msg string
 	if len(os.Args) > 1 && os.Args[1] == "serve" {
 		dir := ""
@@ -405,7 +408,7 @@ func checkTarget(dir string) error {
 		}
 	}
 	for _, e := range list {
-		if !isSelf(filepath.Join(dir, e.Name())) {
+		if p := filepath.Join(dir, e.Name()); !isSelf(p) && !(e.Name() == configName && dir == exeDir()) {
 			return errors.New("not a game folder and not empty")
 		}
 	}

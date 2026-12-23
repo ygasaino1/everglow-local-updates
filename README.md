@@ -16,19 +16,26 @@ the same `.exe` and pulls what differs, using PC1's
 
 ## Large files
 
-Changed files of 16 MB or more are split into content-defined chunks (about
+Changed files of 64 MB or more (configurable) are split into content-defined chunks (about
 256 KB). PC2 fetches only chunks its old copy lacks, rebuilds the file and
 checks its SHA-256, falling back to a full download if that fails. Chunk lists
 are cached in `.everglow-sync/chunks/`, named after each file's hash. PC1
 indexes large files in the background when serving starts, so the first run
 reads most of the game data once.
 
+## Settings
+
+On first run the app writes `everglow-sync.config` beside the `.exe`:
+`delta_min_mb`, `stall_timeout_s` and `port`. Restart after editing it. The port
+must match on both PCs. Each PC uses its own `delta_min_mb`: PC1's decides what
+is indexed in advance, PC2's what is fetched as a delta.
+
 ## Security
 
 PC1 serves only files listed in its manifest, read-only, to clients that have
 the pairing code (stored in `.everglow-sync/code`; delete it to get a new one).
 Traffic is **not encrypted**. Use it only on a network you trust, and do not
-forward port 47800 (TCP, and UDP for discovery) to the internet.
+forward the port (default 47800; TCP, and UDP for discovery) to the internet.
 
 ## Choosing folders
 

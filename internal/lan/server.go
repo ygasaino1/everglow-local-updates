@@ -22,8 +22,10 @@ import (
 	"github.com/ygasaino1/everglow-local-updates/internal/core"
 )
 
+// Port is used for HTTP (TCP) and discovery (UDP).
+var Port = 47800
+
 const (
-	Port       = 47800 // TCP for HTTP, UDP for discovery
 	codeHeader = "X-Everglow-Code"
 	hello      = "everglow-sync?"
 	reply      = "everglow-sync! "

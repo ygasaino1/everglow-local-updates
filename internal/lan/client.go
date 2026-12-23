@@ -15,8 +15,8 @@ import (
 	"github.com/ygasaino1/everglow-local-updates/internal/core"
 )
 
-// idle is how long a transfer may stall before it is abandoned and retried.
-var idle = 30 * time.Second
+// Idle is how long a transfer may stall before it is abandoned and retried.
+var Idle = 30 * time.Second
 
 // Client reads from a Server. It implements core.Remote.
 type Client struct {
@@ -61,7 +61,7 @@ var transport = &http.Transport{
 }
 
 func (c *Client) State(ctx context.Context) ([]byte, []byte, error) {
-	ctx, cancel := context.WithTimeout(ctx, idle)
+	ctx, cancel := context.WithTimeout(ctx, Idle)
 	defer cancel()
 	res, err := c.get(ctx, "/v1/state", "", "")
 	if err != nil {
@@ -95,7 +95,7 @@ type stallGuard struct {
 }
 
 func (g stallGuard) Read(p []byte) (int, error) {
-	g.timer.Reset(idle)
+	g.timer.Reset(Idle)
 	n, err := g.ReadCloser.Read(p)
 	g.timer.Stop() // time spent writing to disk does not count
 	return n, err
@@ -113,7 +113,7 @@ func (c *Client) Open(ctx context.Context, path string, from, n int64) (io.ReadC
 		return io.NopCloser(strings.NewReader("")), nil
 	}
 	ctx, cancel := context.WithCancel(ctx)
-	timer := time.AfterFunc(idle, cancel)
+	timer := time.AfterFunc(Idle, cancel)
 	res, err := c.get(ctx, "/v1/file", path, fmt.Sprintf("bytes=%d-%d", from, from+n-1))
 	timer.Stop()
 	if err == nil && res.StatusCode != http.StatusPartialContent {

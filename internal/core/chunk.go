@@ -15,7 +15,7 @@ import (
 )
 
 // DeltaMin is the smallest file worth transferring as a delta.
-var DeltaMin int64 = 16 << 20
+var DeltaMin int64 = 64 << 20
 
 // Chunk sizes. Changing these or the gear table requires a new cacheDir name.
 const (
