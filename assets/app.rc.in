@@ -1,0 +1,27 @@
+1 ICON "everglow.ico"
+
+1 VERSIONINFO
+FILEVERSION @NUMBERS@
+PRODUCTVERSION @NUMBERS@
+FILEOS 0x40004
+FILETYPE 0x1
+{
+  BLOCK "StringFileInfo"
+  {
+    BLOCK "040904B0"
+    {
+      VALUE "CompanyName", "YuNo"
+      VALUE "FileDescription", "Everglow Sync - LAN game updater"
+      VALUE "FileVersion", "@VERSION@"
+      VALUE "InternalName", "everglow-sync"
+      VALUE "LegalCopyright", "Copyright (c) 2026 YuNo. MIT License."
+      VALUE "OriginalFilename", "everglow-sync.exe"
+      VALUE "ProductName", "Everglow Sync"
+      VALUE "ProductVersion", "@VERSION@"
+    }
+  }
+  BLOCK "VarFileInfo"
+  {
+    VALUE "Translation", 0x0409, 0x04B0
+  }
+}

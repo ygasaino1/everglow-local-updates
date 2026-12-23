@@ -26,6 +26,7 @@ jobs:
         run: |
           version=dev
           if [[ "$GITHUB_REF_TYPE" == tag ]]; then version="$GITHUB_REF_NAME"; fi
+          assets/build_resource.sh "$version"
           mkdir dist
           CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=$version" -o dist/everglow-sync.exe .
           cd dist && sha256sum everglow-sync.exe > SHA256SUMS.txt

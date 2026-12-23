@@ -49,8 +49,8 @@ Get `everglow-sync.exe` from the repository's **Releases** page. To publish a ne
     git tag v0.2.0
     git push origin v0.2.0
 
-## Icon
+## Icon and file properties
 
-`assets/make_icon.py` draws `assets/everglow.ico`. After changing it, rebuild the resource:
-
-    cd assets && x86_64-w64-mingw32-windres --preprocessor=cat icon.rc -O coff -o ../rsrc_windows_amd64.syso
+`assets/make_icon.py` draws `assets/everglow.ico`; `assets/app.rc.in` holds the
+text shown under Properties > Details. After changing either, run
+`assets/build_resource.sh`. The release build runs it with the tag's version.
