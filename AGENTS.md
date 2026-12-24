@@ -22,6 +22,7 @@ I/O, resumable transfers and as little rehashing as possible.
 | `internal/core/delta.go` | Rebuilds a file from old chunks and fetched ranges |
 | `internal/core/remote.go` | `Remote`: what the engine needs from a source |
 | `internal/online/` | Official server: signed manifest, resumable downloads, `EGD1` |
+| `menu.go` | First screen |
 | `online.go` | Screens for the online update |
 | `internal/lan/` | HTTP server and client, indexing status, pairing code, UDP discovery |
 | `main.go` | TUI flow for both serve and update |
@@ -64,7 +65,7 @@ Discuss with the owner before changing this or any invariant.
 
 ## Online updater
 
-Branch `online`. Verify the manifest signature before using it. Download all
+Verify the manifest signature before using it. Download all
 blobs before changing the game, never refetch a complete one, and ask before
 restarting a partial download. The protocol and `EGD1` were read from Everglow
 Launcher 2.11 and may change with a new launcher.

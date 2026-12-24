@@ -38,3 +38,15 @@ func TestWrap(t *testing.T) {
 		t.Fatalf("%q", got)
 	}
 }
+
+func TestMenuStatus(t *testing.T) {
+	game := t.TempDir()
+	if menuGame("", game) != "" || installedRelease("") != "not set" || installedRelease(game) != "unknown" {
+		t.Fatal("empty folder")
+	}
+	os.MkdirAll(filepath.Join(game, ".everglow-updates"), 0o755)
+	os.WriteFile(filepath.Join(game, ".everglow-updates", "installed.json"), []byte(`{"version":"v9"}`), 0o644)
+	if menuGame("", game) != game || installedRelease(game) != "v9" {
+		t.Fatal("game folder")
+	}
+}
