@@ -44,6 +44,7 @@ type Server struct {
 
 	index sync.Mutex // one file is chunked at a time
 	guess sync.Mutex // slows down code guessing
+	track tracker
 }
 
 // LoadCode returns the folder's pairing code, creating it on first use.
@@ -63,13 +64,33 @@ func LoadCode(root string) (string, error) {
 	return code, os.WriteFile(p, []byte(code), 0o600)
 }
 
+// Status reports the server's threshold and indexing progress.
+func (s *Server) Status() Status {
+	st := s.track.status()
+	st.DeltaMin = core.DeltaMin
+	return st
+}
+
 func (s *Server) chunks(ctx context.Context, path string, e core.Entry) ([]core.Chunk, error) {
+	// A cached list never waits behind a file that is being indexed.
+	if list, ok := core.ReadCache(s.Root, e.SHA256, e.Size); ok {
+		s.track.finish(path)
+		return list, nil
+	}
 	s.index.Lock()
 	defer s.index.Unlock()
-	if _, ok := core.ReadCache(s.Root, e.SHA256, e.Size); !ok {
-		s.Log("indexing " + path)
+	if list, ok := core.ReadCache(s.Root, e.SHA256, e.Size); ok {
+		s.track.finish(path)
+		return list, nil
 	}
-	return core.Index(ctx, s.Root, path, e)
+	s.Log("indexing " + path)
+	s.track.begin(path, e.Size)
+	defer s.track.end()
+	list, err := core.Index(ctx, s.Root, path, e, s.track.progress)
+	if err == nil {
+		s.track.finish(path)
+	}
+	return list, err
 }
 
 // Prepare prunes the cache and indexes every large file that is not cached.
@@ -80,22 +101,29 @@ func (s *Server) Prepare(ctx context.Context) {
 		return
 	}
 	core.PruneCache(s.Root, src.Files)
+	pending := map[string]int64{}
 	var paths []string
 	for p, e := range src.Files {
-		if e.Size >= core.DeltaMin {
+		if e.Size < core.DeltaMin {
+			continue
+		}
+		if _, ok := core.ReadCache(s.Root, e.SHA256, e.Size); !ok {
+			pending[p] = e.Size
 			paths = append(paths, p)
 		}
 	}
 	sort.Strings(paths)
+	s.track.queue(pending)
 	for _, p := range paths {
 		if ctx.Err() != nil {
 			return
 		}
 		if _, err := s.chunks(ctx, p, src.Files[p]); err != nil && ctx.Err() == nil {
 			s.Log(err.Error())
+			s.track.finish(p) // it cannot be indexed; do not count it as left
 		}
 	}
-	s.Log("all large files are indexed")
+	s.Log("background indexing finished")
 }
 
 // Handler serves only files listed in the current manifest, and only reads.
@@ -110,6 +138,10 @@ func (s *Server) Handler() http.Handler {
 		}
 		if r.Method != http.MethodGet {
 			http.Error(w, "read only", http.StatusMethodNotAllowed)
+			return
+		}
+		if r.URL.Path == "/v1/status" {
+			json.NewEncoder(w).Encode(s.Status())
 			return
 		}
 		// Reread on every request: the launcher may have updated the folder.

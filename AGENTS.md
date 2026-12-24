@@ -21,7 +21,7 @@ I/O, resumable transfers and as little rehashing as possible.
 | `internal/core/chunk.go` | Content-defined chunking and the chunk list cache |
 | `internal/core/delta.go` | Rebuilds a file from old chunks and fetched ranges |
 | `internal/core/remote.go` | `Remote`: what the engine needs from a source |
-| `internal/lan/` | HTTP server and client, pairing code, UDP discovery |
+| `internal/lan/` | HTTP server and client, indexing status, pairing code, UDP discovery |
 | `main.go` | TUI flow for both serve and update |
 | `config.go` | `everglow-sync.config`; chunk sizes are deliberately not in it |
 | `ui.go` | Key reading, drawing, list widget, text input |

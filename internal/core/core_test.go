@@ -60,7 +60,7 @@ func (d dirRemote) Chunks(ctx context.Context, p string) ([]Chunk, error) {
 	if err != nil {
 		return nil, err
 	}
-	return Index(ctx, d.root, p, s.Files[p])
+	return Index(ctx, d.root, p, s.Files[p], nil)
 }
 
 func scan(t *testing.T, src, dst string, repair bool) *Plan {

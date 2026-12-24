@@ -28,7 +28,8 @@ reads most of the game data once.
 On first run the app writes `everglow-sync.config` beside the `.exe`:
 `delta_min_mb`, `stall_timeout_s` and `port`. Restart after editing it. The port
 must match on both PCs. Each PC uses its own `delta_min_mb`: PC1's decides what
-is indexed in advance, PC2's what is fetched as a delta.
+is indexed in advance, PC2's what is fetched as a delta. PC2 warns when they differ.
+Both screens show indexing progress; cached lists are served immediately.
 
 ## Security
 

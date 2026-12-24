@@ -27,3 +27,8 @@ func Fetch(ctx context.Context, r Remote) (*Source, error) {
 	}
 	return &Source{Remote: r, Raw: raw, Installed: inst, Files: files}, nil
 }
+
+// Reporter is a Remote that can describe what it is busy with.
+type Reporter interface {
+	Busy(ctx context.Context) string
+}

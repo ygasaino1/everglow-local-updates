@@ -271,6 +271,14 @@ func connect(cfg *settings) (*lan.Client, bool) {
 		}
 		cfg.Host, cfg.Code = host, code
 		saveSettings(*cfg)
+		// Older servers have no status; there is nothing to compare then.
+		if st, err := c.Status(context.Background()); err == nil && st.DeltaMin != core.DeltaMin {
+			if !notice(yellow+"delta_min_mb differs",
+				fmt.Sprintf("Other PC: %d MB. This PC: %d MB.", st.DeltaMin>>20, core.DeltaMin>>20),
+				"This PC's value decides which files are fetched as a delta. The other PC's value decides which are indexed in advance; others are indexed when asked for, which means waiting.") {
+				return nil, false
+			}
+		}
 		return c, true
 	}
 }
@@ -367,7 +375,22 @@ func serve(dir string) string {
 			lines := []string{bold + green + "Serving (read-only)", fit(dir, w-1), "",
 				"Address:      " + bold + strings.Join(ips, ", "),
 				"Pairing code: " + bold + code, "",
-				dim + "Keep this open while the other PC updates. Do not run the launcher meanwhile.", ""}
+				dim + "Keep this open while the other PC updates. Do not run the launcher meanwhile.", "",
+				fmt.Sprintf("Delta threshold: %d MB", core.DeltaMin>>20)}
+			if st := server.Status(); st.File != "" {
+				lines = append(lines, "Indexing "+fit(st.File, w-10),
+					bar(st.Done, st.Size, 40)+fmt.Sprintf(" %d%%", st.Done*100/max(st.Size, 1)))
+				if st.Left > 0 {
+					left := fmt.Sprintf("%d of %d large files left (%s)", st.Left, st.Total, size(st.LeftBytes))
+					if st.ETA > 0 {
+						left += ", about " + (time.Duration(st.ETA) * time.Second).String()
+					}
+					lines = append(lines, left)
+				}
+			} else {
+				lines = append(lines, green+"Idle: nothing left to index")
+			}
+			lines = append(lines, "")
 			mu.Lock()
 			for _, l := range logs {
 				lines = append(lines, fit(l, w-1))

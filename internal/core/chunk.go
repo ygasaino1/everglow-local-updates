@@ -74,8 +74,22 @@ func (c *chunker) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
+type meter struct {
+	n    int64
+	tick func(int64)
+}
+
+func (m *meter) Write(p []byte) (int, error) {
+	m.n += int64(len(p))
+	if m.tick != nil {
+		m.tick(m.n)
+	}
+	return len(p), nil
+}
+
 // ChunkFile splits a file and returns the pieces and the whole file's SHA-256.
-func ChunkFile(ctx context.Context, path string) ([]Chunk, string, error) {
+// progress, if not nil, receives the number of bytes read so far.
+func ChunkFile(ctx context.Context, path string, progress func(int64)) ([]Chunk, string, error) {
 	f, err := os.Open(path)
 	if err != nil {
 		return nil, "", err
@@ -83,7 +97,7 @@ func ChunkFile(ctx context.Context, path string) ([]Chunk, string, error) {
 	defer f.Close()
 	c := &chunker{h: sha256.New()}
 	whole := sha256.New()
-	if _, err := io.CopyBuffer(io.MultiWriter(c, whole), ctxReader{ctx, f}, make([]byte, 1<<20)); err != nil {
+	if _, err := io.CopyBuffer(io.MultiWriter(c, whole, &meter{tick: progress}), ctxReader{ctx, f}, make([]byte, 1<<20)); err != nil {
 		return nil, "", err
 	}
 	c.cut()
@@ -154,11 +168,11 @@ func PruneCache(root string, m Manifest) {
 
 // Index returns the chunk list of a file in root, using the cache. A list is
 // cached and returned only if the file still matches the manifest entry.
-func Index(ctx context.Context, root, rel string, e Entry) ([]Chunk, error) {
+func Index(ctx context.Context, root, rel string, e Entry, progress func(int64)) ([]Chunk, error) {
 	if list, ok := ReadCache(root, e.SHA256, e.Size); ok {
 		return list, nil
 	}
-	list, sum, err := ChunkFile(ctx, full(root, rel))
+	list, sum, err := ChunkFile(ctx, full(root, rel), progress)
 	if err != nil {
 		return nil, err
 	}

@@ -153,6 +153,33 @@ func (c counted) Read(p []byte) (int, error) {
 	return n, err
 }
 
+// chunkList asks for a file's chunk list, showing what the source is doing
+// while it waits.
+func chunkList(ctx context.Context, r Remote, path string, pr Progress, report func(Progress)) ([]Chunk, error) {
+	var list []Chunk
+	var err error
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		list, err = r.Chunks(ctx, path)
+	}()
+	clock := time.NewTicker(time.Second)
+	defer clock.Stop()
+	for {
+		select {
+		case <-done:
+			return list, err
+		case <-clock.C:
+			if b, ok := r.(Reporter); ok {
+				if text := b.Busy(ctx); text != "" {
+					pr.Status = "source is " + text
+					report(pr)
+				}
+			}
+		}
+	}
+}
+
 // delta returns an opener that reuses the target's old copy of the file, and the
 // new file's chunk list. Both are nil if a plain download should be used.
 func delta(ctx context.Context, p *Plan, c Change, local Manifest, pr Progress,
@@ -162,7 +189,7 @@ func delta(ctx context.Context, p *Plan, c Change, local Manifest, pr Progress,
 	}
 	pr.Status = "waiting for the source's chunk list"
 	report(pr)
-	list, err := p.Source.Remote.Chunks(ctx, c.Path)
+	list, err := chunkList(ctx, p.Source.Remote, c.Path, pr, report)
 	if err != nil || !ValidChunks(list, c.Entry.Size) {
 		return nil, nil
 	}
@@ -175,7 +202,15 @@ func delta(ctx context.Context, p *Plan, c Change, local Manifest, pr Progress,
 	if !ok {
 		pr.Status = "indexing the old file"
 		report(pr)
-		if old, _, err = ChunkFile(ctx, dst); err != nil {
+		percent := int64(-1)
+		progress := func(n int64) {
+			if now := n * 100 / max(c.OldSize, 1); now != percent {
+				percent = now
+				pr.Status = fmt.Sprintf("indexing the old file %d%%", now)
+				report(pr)
+			}
+		}
+		if old, _, err = ChunkFile(ctx, dst, progress); err != nil {
 			return nil, list
 		}
 	}

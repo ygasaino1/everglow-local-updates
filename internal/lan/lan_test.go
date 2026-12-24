@@ -48,6 +48,12 @@ func TestSyncOverHTTP(t *testing.T) {
 	if _, err := c.Open(ctx, core.StateDir+"/installed.json", 0, 2); err == nil {
 		t.Fatal("served a file outside the manifest")
 	}
+	// Status carries the threshold, and background indexing drains its queue.
+	s.Prepare(ctx)
+	st, err := c.Status(ctx)
+	if err != nil || st.DeltaMin != core.DeltaMin || st.Left != 0 || st.Total != 1 || st.File != "" {
+		t.Fatal(st, err)
+	}
 	source, err := core.Fetch(ctx, c)
 	if err != nil {
 		t.Fatal(err)

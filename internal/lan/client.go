@@ -75,6 +75,28 @@ func (c *Client) State(ctx context.Context) ([]byte, []byte, error) {
 	return s.Hashes, s.Installed, nil
 }
 
+// Status fails on servers older than v0.4.2.
+func (c *Client) Status(ctx context.Context) (Status, error) {
+	var s Status
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	res, err := c.get(ctx, "/v1/status", "", "")
+	if err != nil {
+		return s, err
+	}
+	defer res.Body.Close()
+	return s, json.NewDecoder(res.Body).Decode(&s)
+}
+
+// Busy implements core.Reporter.
+func (c *Client) Busy(ctx context.Context) string {
+	s, err := c.Status(ctx)
+	if err != nil {
+		return ""
+	}
+	return s.Text()
+}
+
 // Chunks may take minutes while the server indexes a large file.
 func (c *Client) Chunks(ctx context.Context, path string) ([]core.Chunk, error) {
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Minute)
