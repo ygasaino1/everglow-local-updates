@@ -4,9 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sort"
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	"github.com/ygasaino1/everglow-local-updates/internal/core"
 	"github.com/ygasaino1/everglow-local-updates/internal/online"
@@ -156,39 +158,48 @@ func reportOnline(p *online.Plan, received int64) string {
 			if kind != core.Delete {
 				how := "full"
 				if c.Delta != nil {
-					how = "diff"
+					how = "diff " + size(c.Blob().Size)
 				}
-				text = fmt.Sprintf("%s %10s  %s %10s  %s", sign, size(c.File.Size), how, size(c.Blob().Size), c.Path)
+				text = fmt.Sprintf("%s %10s  %-14s %s", sign, size(c.File.Size), how, c.Path)
 			}
 			rows = append(rows, row{text, color})
 		}
 	}
 	fullSize, download, space := p.Totals()
-	w, _ := termSize()
-	header := []string{bold + "Release " + p.Release.Version,
-		dim + fit(strings.ReplaceAll(p.Release.Notes, "\n", " "), w-1),
+	changes := []string{
 		fmt.Sprintf("%s+%d add  %s~%d replace  %s-%d delete%s  %d unchanged", green, count[0], yellow, count[1], red, count[2], reset,
 			len(p.Release.Files)-count[0]-count[1]),
-		bold + fmt.Sprintf("To download: %s", size(download)) + reset +
-			fmt.Sprintf("  (files changing: %s) · space needed %s", size(fullSize), size(space)),
-		dim + fmt.Sprintf("Release list received now: %s", size(received))}
+		bold + "To download: " + size(download) + reset +
+			fmt.Sprintf("  (files changing: %s) · space needed %s", size(fullSize), size(space))}
 	if p.Stale > 0 {
-		header = append(header, yellow+size(p.Stale)+" of earlier downloads no longer match and will be removed")
+		changes = append(changes, yellow+size(p.Stale)+" of earlier downloads no longer match and will be removed")
 	}
 	free, known := freeSpace(p.Game)
 	short := known && free < space+256<<20
 	if short {
-		header = append(header, red+"Not enough free space: "+size(free)+" available")
+		changes = append(changes, red+"Not enough free space: "+size(free)+" available")
 	}
 	if len(rows) == 0 {
 		rows = []row{{"Already up to date. Accept to record the release.", green}}
 	}
 	drainKeys()
 	at := 0
+	_, h := termSize()
+	w, _ := termSize()
+	// Details are shown when they leave room for the file list.
+	details := h-len(releaseInfo(p.Release, received, w))-len(changes) >= 10
 	for {
-		i, k := choose(header, rows, "↑↓ scroll · y accept · Backspace back · q quit", at, "y", "back", "q")
+		w, _ := termSize()
+		header := []string{bold + "Release " + p.Release.Version}
+		if details {
+			header = releaseInfo(p.Release, received, w)
+		}
+		i, k := choose(append(header, changes...), rows,
+			"↑↓ scroll · y accept · i release details · Backspace back · q quit", at, "y", "i", "back", "q")
 		at = max(i, 0)
 		switch {
+		case k == "i":
+			details = !details
 		case k == "y" && !short:
 			return "go"
 		case k == "back":
@@ -197,6 +208,78 @@ func reportOnline(p *online.Plan, received int64) string {
 			return "quit"
 		}
 	}
+}
+
+// releaseInfo describes a release, with its notes in full.
+func releaseInfo(r *online.Release, received int64, width int) []string {
+	var total int64
+	count, bytes := map[string]int{}, map[string]int64{}
+	for _, f := range r.Files {
+		total += f.Size
+		count[f.Kind]++
+		bytes[f.Kind] += f.Size
+	}
+	list := "unchanged since the last check"
+	if received > 0 {
+		list = size(received) + " received"
+	}
+	lines := []string{
+		bold + r.Realm + " " + r.Version + reset + fmt.Sprintf("  (client build %d)", r.ClientBuild),
+		dim + fmt.Sprintf("signature OK (RSA-%d) · payload %.16s · list %s", r.KeyBits, r.PayloadSHA256, list),
+		fmt.Sprintf("total    %s in %d files", size(total), len(r.Files)),
+	}
+	kinds := make([]string, 0, len(count))
+	for k := range count {
+		kinds = append(kinds, k)
+	}
+	sort.Strings(kinds)
+	for _, k := range kinds {
+		lines = append(lines, fmt.Sprintf("  %-7s%4d files  %10s", k, count[k], size(bytes[k])))
+	}
+	lines = append(lines, fmt.Sprintf("launcher %s · storefront %s · shadowlands %s (%d files)",
+		r.Launcher.Version, r.Storefront.Version, r.Shadowlands.Version, len(r.Shadowlands.Files)))
+	for i, l := range wrap(r.Notes, width-10) {
+		label := "         "
+		if i == 0 {
+			label = "notes    "
+		}
+		lines = append(lines, label+l)
+	}
+	return lines
+}
+
+// wrap breaks text into lines of at most width characters, dropping control
+// characters so that server text cannot drive the terminal.
+func wrap(text string, width int) []string {
+	width = max(width, 20)
+	text = strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) && !unicode.IsSpace(r) {
+			return -1
+		}
+		return r
+	}, text)
+	var out []string
+	line := ""
+	for _, word := range strings.Fields(text) {
+		for r := []rune(word); len(r) > width; r = []rune(word) {
+			if line != "" {
+				out, line = append(out, line), ""
+			}
+			out, word = append(out, string(r[:width])), string(r[width:])
+		}
+		switch {
+		case line == "":
+			line = word
+		case len([]rune(line))+1+len([]rune(word)) <= width:
+			line += " " + word
+		default:
+			out, line = append(out, line), word
+		}
+	}
+	if line != "" {
+		out = append(out, line)
+	}
+	return out
 }
 
 func applyOnline(p *online.Plan) (int64, error) {

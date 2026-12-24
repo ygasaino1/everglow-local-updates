@@ -8,6 +8,7 @@ import (
 	"crypto/rsa"
 	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -45,6 +46,7 @@ type Delta struct {
 type File struct {
 	Path string `json:"path"`
 	Blob
+	Kind   string  `json:"kind"`
 	Deltas []Delta `json:"deltas"`
 }
 
@@ -62,6 +64,17 @@ type Release struct {
 	Files                []File    `json:"files"`
 	RetiredArchives      []retired `json:"retiredArchives"`
 	RetiredDocumentation []retired `json:"retiredDocumentation"`
+
+	Launcher    struct{ Version string } `json:"launcher"`
+	Storefront  struct{ Version string } `json:"storefront"`
+	Shadowlands struct {
+		Version string
+		Files   []struct{} `json:"files"`
+	} `json:"shadowlands"`
+
+	// Set after the signature check.
+	PayloadSHA256 string `json:"-"`
+	KeyBits       int    `json:"-"`
 }
 
 // Server is the update server and the key its manifests must be signed with.
@@ -118,6 +131,7 @@ func (s Server) parse(envelope []byte) (*Release, error) {
 			return nil, err
 		}
 	}
+	r.PayloadSHA256, r.KeyBits = hex.EncodeToString(sum[:]), s.Key.N.BitLen()
 	return &r, nil
 }
 
