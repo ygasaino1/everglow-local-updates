@@ -6,12 +6,15 @@ PC1 runs the launcher and then `everglow-sync.exe` in **serve** mode. PC2 runs
 the same `.exe` and pulls what differs, using PC1's
 `.everglow-updates/hashes.json` as HEAD. No Windows file sharing is needed.
 
+The first screen shows the game folder, installed release and last LAN PC.
+Press `O` for an online update, `L` for a LAN update or `S` to serve.
+
 ## Setup
 
 1. On PC1, let the launcher finish, then start `everglow-sync.exe`, choose
-   **Share this PC's game folder** (or run `everglow-sync.exe serve "C:\path"`).
+   **Serve** (`S`) (or run `everglow-sync.exe serve "C:\path"`).
 2. Allow it through Windows Firewall on **private networks** only.
-3. On PC2, close the game, run `everglow-sync.exe`, choose **Update this PC**,
+3. On PC2, close the game, run `everglow-sync.exe`, choose **LAN update** (`L`),
    pick PC1 and type the 6-digit pairing code it shows.
 
 ## Large files
@@ -22,6 +25,23 @@ checks its SHA-256, falling back to a full download if that fails. Chunk lists
 are cached in `.everglow-sync/chunks/`, named after each file's hash. PC1
 indexes large files in the background when serving starts, so the first run
 reads most of the game data once.
+
+## Online update (experimental)
+
+Updates a game folder from the official server without the launcher. It is an
+unofficial client; check the server's rules before relying on it.
+
+- The release list is signature-checked with the launcher's public key.
+- The report shows files and download size before anything is fetched. Diffs
+  (`EGD1`) are used when your copy is a version the server offers one for.
+- Everything is downloaded before the game is changed. Downloads resume; a
+  finished one is never fetched again.
+- Each file is rebuilt beside the old one, verified, then swapped in.
+- `.everglow-updates/hashes.json` and `installed.json` are updated, so LAN
+  sync keeps working. Start the game with `Wow.exe`.
+
+Downloads live in `.everglow-sync/online/`. While `incomplete` exists there, the
+folder is half updated: run the update again before playing.
 
 ## Settings
 

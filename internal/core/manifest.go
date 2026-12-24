@@ -17,6 +17,8 @@ import (
 const (
 	StateDir = ".everglow-updates"
 	StageDir = ".everglow-sync"
+	// Incomplete marks a folder that an online update has only partly changed.
+	Incomplete = StageDir + "/online/incomplete"
 )
 
 type Entry struct {
@@ -77,6 +79,12 @@ type Source struct {
 
 // LoadSource succeeds only if the folder is safe to sync from.
 func LoadSource(root string) (*Source, error) {
+	if _, err := os.Stat(full(root, Incomplete)); err == nil {
+		return nil, errors.New("an online update is unfinished")
+	}
+	if _, err := os.Stat(statePath(root, "transaction.json")); err == nil {
+		return nil, errors.New("a launcher update is unfinished")
+	}
 	raw, err := os.ReadFile(statePath(root, "hashes.json"))
 	if err != nil {
 		return nil, errors.New("no readable " + StateDir + "/hashes.json")
@@ -130,4 +138,20 @@ func writeAtomic(path string, data []byte) error {
 		return err
 	}
 	return os.Rename(tmp, path)
+}
+
+// SafePath rejects manifest paths that could leave the game folder.
+func SafePath(p string) error { return safePath(p) }
+
+// WriteAtomic replaces a file through a synced temporary file.
+func WriteAtomic(path string, data []byte) error { return writeAtomic(path, data) }
+
+// ReadHashes returns a folder's hashes.json, or an empty manifest.
+func ReadHashes(root string) Manifest {
+	if raw, err := os.ReadFile(statePath(root, "hashes.json")); err == nil {
+		if m, err := parseManifest(raw); err == nil {
+			return m
+		}
+	}
+	return Manifest{}
 }
