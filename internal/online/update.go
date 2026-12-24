@@ -72,6 +72,9 @@ func Scan(ctx context.Context, s Server, r *Release, game string, repair bool,
 		return sum, st.Size(), err
 	}
 
+	// Diffs that failed before are not offered again.
+	failed, _ := os.ReadFile(full(game, badDiffs))
+
 	for i, f := range r.Files {
 		if err := ctx.Err(); err != nil {
 			return nil, err
@@ -90,7 +93,7 @@ func Scan(ctx context.Context, s Server, r *Release, game string, repair bool,
 			c.Kind = core.Add
 		}
 		for j, d := range f.Deltas {
-			if d.FromSHA256 == sum && d.Size < f.Size {
+			if d.FromSHA256 == sum && d.Size < f.Size && !strings.Contains(string(failed), d.SHA256) {
 				c.Delta = &f.Deltas[j]
 			}
 		}
@@ -290,6 +293,7 @@ func Apply(ctx context.Context, p *Plan, report func(Progress)) error {
 					// entry so the next check hashes it and offers the full file.
 					delete(p.Hashes, c.Path)
 					_ = save()
+					remember(p.Game, c.Delta.SHA256)
 					return fmt.Errorf("%s: rebuilding failed; check again to get the full file", c.Path)
 				}
 				return err
@@ -334,6 +338,14 @@ func Apply(ctx context.Context, p *Plan, report func(Progress)) error {
 	_ = os.Remove(full(p.Game, core.Incomplete))
 	_ = os.RemoveAll(full(p.Game, Dir+"/rebuild"))
 	return os.RemoveAll(full(p.Game, Dir+"/downloads"))
+}
+
+const badDiffs = Dir + "/bad-diffs"
+
+// remember records a diff that did not work, so the full file is offered.
+func remember(game, sha string) {
+	old, _ := os.ReadFile(full(game, badDiffs))
+	_ = core.WriteAtomic(full(game, badDiffs), append(old, []byte(sha+"\n")...))
 }
 
 func copyFile(from, to string) error {

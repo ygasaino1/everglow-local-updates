@@ -69,17 +69,50 @@ func draw(lines ...string) {
 	os.Stdout.WriteString(b.String())
 }
 
-type row struct{ text, color string }
+type row struct{ text, color, key string }
 
-// choose shows a scrollable list. It returns the selected row's index (-1 if
-// there is none) and the key pressed: "enter", "quit" or one of extra.
-// "/" starts a fuzzy filter, during which typed characters go to the query.
-func choose(header []string, rows []row, footer string, start int, extra ...string) (int, string) {
+// item is a menu choice with a shortcut key.
+func item(key, name, about string) row {
+	return row{text: "[" + strings.ToUpper(key) + "]  " + padRight(name, 17) + about, key: key}
+}
+
+func padRight(s string, n int) string { return s + strings.Repeat(" ", max(n-len([]rune(s)), 1)) }
+
+// section names the current screen in the title bar.
+var section string
+
+func frameWidth() int {
+	w, _ := termSize()
+	return max(min(w-1, 90), 40)
+}
+
+func rule() string { return dim + strings.Repeat("─", frameWidth()) }
+
+// show draws the layout every screen shares: title, body and key hints.
+func show(body []string, footer string) {
+	width := frameWidth()
+	title := "EVERGLOW SYNC"
+	if section != "" {
+		title += " · " + section
+	}
+	gap := strings.Repeat(" ", max(width-len([]rune(title))-len(version), 1))
+	lines := append([]string{bold + title + reset + dim + gap + version, rule()}, body...)
+	draw(append(lines, rule(), dim+fit(footer, width))...)
+}
+
+// field is a labelled status line.
+func field(label, value string) string { return fmt.Sprintf(" %-15s%s", label, value) }
+
+// choose shows status lines above a scrollable list. It returns the selected
+// row's index (-1 if there is none) and the key pressed: "enter" (also for a
+// row's shortcut key), "quit" or one of extra. "/" starts a fuzzy filter,
+// during which typed characters go to the query.
+func choose(info []string, rows []row, footer string, start int, extra ...string) (int, string) {
 	sel, top := start, 0
 	filtering, query := false, ""
 	for {
-		w, h := termSize()
-		height := max(h-len(header)-5, 3)
+		_, h := termSize()
+		height := max(h-len(info)-7, 3)
 		shown := filter(rows, query)
 		sel = max(0, min(sel, len(shown)-1))
 		if sel < top {
@@ -89,24 +122,28 @@ func choose(header []string, rows []row, footer string, start int, extra ...stri
 			top = sel - height + 1
 		}
 		top = max(0, min(top, len(shown)-1))
-		lines := append([]string{}, header...)
+		lines := append([]string{}, info...)
+		if len(info) > 0 {
+			lines = append(lines, rule())
+		}
 		if filtering {
-			lines = append(lines, fmt.Sprintf("%s/%s_%s  %d/%d", bold, query, reset, len(shown), len(rows)))
-		} else {
-			lines = append(lines, "")
+			lines = append(lines, fmt.Sprintf("%s /%s_%s  %d/%d", bold, query, reset, len(shown), len(rows)))
 		}
 		for i := top; i < min(top+height, len(shown)); i++ {
 			mark, style := "  ", rows[shown[i]].color
 			if i == sel {
 				mark, style = "> ", style+invert
 			}
-			lines = append(lines, mark+style+fit(rows[shown[i]].text, w-3))
+			lines = append(lines, mark+style+fit(rows[shown[i]].text, frameWidth()-2))
 		}
-		help := footer + " · / filter"
+		help := footer
+		if len(rows) > 5 {
+			help += " · / filter"
+		}
 		if filtering {
 			help = "type to filter · ↑↓ move · Enter select · Esc clear"
 		}
-		draw(append(lines, "", dim+fit(help, w-1))...)
+		show(lines, help)
 
 		current := -1
 		if sel < len(shown) {
@@ -140,6 +177,11 @@ func choose(header []string, rows []row, footer string, start int, extra ...stri
 		case k == "/":
 			filtering, sel = true, 0
 		default:
+			for i, r := range rows {
+				if r.key != "" && strings.ToLower(k) == r.key {
+					return i, "enter"
+				}
+			}
 			for _, e := range extra {
 				if k == e {
 					return current, k
@@ -152,7 +194,7 @@ func choose(header []string, rows []row, footer string, start int, extra ...stri
 // input reads one line of text; ok is false if the user cancels.
 func input(prompt, value string) (string, bool) {
 	for {
-		draw(bold+prompt, "", "> "+value+"_", "", dim+"Enter confirm · Esc cancel")
+		show([]string{" " + prompt, "", " > " + value + "_"}, "Enter confirm · Esc cancel")
 		switch k := <-keys; k {
 		case "enter":
 			return strings.Trim(strings.TrimSpace(value), `"`), value != ""

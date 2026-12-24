@@ -33,6 +33,7 @@ func main() {
 	os.Stdout.WriteString("\x1b[?1049h\x1b[?25l")
 	go readKeys()
 	if w := loadConfig(configPath()); len(w) > 0 {
+		section = "Settings"
 		notice(yellow+"Problems in "+configName, w...)
 	}
 	var msg string
@@ -97,13 +98,14 @@ func pull() string {
 	for {
 		switch step {
 		case 0: // the other PC
+			section = "LAN update · 1/4 The other PC"
 			c, ok := connect(&cfg)
 			if !ok {
 				return "Cancelled."
 			}
 			client, step = c, 1
 		case 1: // target folder
-			dir, result := browse("Step 2/4 · Game folder on THIS PC", defaultTarget(exeDir(), cfg.Target), true, checkTarget)
+			dir, result := browse("LAN update · 2/4 Game folder on this PC", defaultTarget(exeDir(), cfg.Target), true, checkTarget)
 			if result == "quit" {
 				return "Cancelled."
 			}
@@ -114,13 +116,15 @@ func pull() string {
 			cfg.Target, step = dir, 2
 			saveSettings(cfg)
 		case 2: // mode
-			rows := []row{{"Sync    trust this PC's manifest, check sizes, hash only what is doubtful", green},
-				{"Repair  hash every file on this PC against the source (slow)", yellow}}
+			section = "LAN update · 3/4 Mode"
+			rows := []row{item("s", "Sync", "trust this PC's manifest, hash only doubtful files"),
+				item("r", "Repair", "hash every file against the source (slow)")}
 			has := core.HasManifest(cfg.Target)
 			if !has {
-				rows = []row{{"Full copy  no usable manifest here: check every file and copy what differs", yellow}}
+				rows = []row{item("f", "Full copy", "no manifest here: check every file")}
 			}
-			i, k := choose([]string{bold + "Step 3/4 · Mode"}, rows, "Enter select · Backspace back · q quit", 0, "back", "q")
+			i, k := choose([]string{field("Game folder", fit(cfg.Target, frameWidth()-16))}, rows,
+				"Enter select · Backspace back · q quit", 0, "back", "q")
 			switch k {
 			case "back":
 				step = 1
@@ -130,6 +134,7 @@ func pull() string {
 				return "Cancelled."
 			}
 		case 3: // scan
+			section = "LAN update · 4/4 Checking"
 			var err error
 			plan, err = scan(client, cfg.Target, repair)
 			if errors.Is(err, context.Canceled) {
@@ -145,6 +150,7 @@ func pull() string {
 			}
 			step = 4
 		case 4: // report and transfer
+			section = "LAN update · Report"
 			switch report(plan) {
 			case "back":
 				step = 2
@@ -157,6 +163,7 @@ func pull() string {
 				continue
 			}
 			started := time.Now()
+			section = "LAN update · Transfer"
 			fetched, err := transfer(plan)
 			if err == nil {
 				return summary(plan, fetched, time.Since(started))
@@ -179,10 +186,13 @@ func summary(p *core.Plan, fetched int64, took time.Duration) string {
 	download, _ := p.Totals()
 	msg := fmt.Sprintf("Done. %d changes applied; this PC now matches the source.", len(p.Changes))
 	drainKeys()
-	draw(bold+green+"✓ Completed", "", msg, "",
-		fmt.Sprintf("%s+%d added  %s~%d replaced  %s-%d deleted", green, count[0], yellow, count[1], red, count[2]),
-		fmt.Sprintf("%s updated, %s over the network, in %s", size(download), size(fetched), took.Round(time.Second)),
-		"", dim+"Press Enter to close")
+	section = "LAN update · Done"
+	show([]string{" " + bold + green + "✓ Completed", "",
+		field("Changes", fmt.Sprintf("%s+%d added  %s~%d replaced  %s-%d deleted", green, count[0], yellow, count[1], red, count[2])),
+		field("Updated", size(download)),
+		field("Over network", size(fetched)),
+		field("Time", took.Round(time.Second).String()), "",
+		" This PC now matches the source."}, "Press Enter to close")
 	for {
 		switch <-keys {
 		case "enter", "esc", "q", "quit":
@@ -204,17 +214,14 @@ func drainKeys() {
 
 // notice shows a message; it returns false if the user wants to quit.
 func notice(title string, text ...string) bool {
-	w, _ := termSize()
-	lines := []string{bold + title, ""}
+	lines := []string{" " + bold + title, ""}
 	for _, t := range text {
-		for r := []rune(t); len(r) > 0; {
-			n := min(len(r), max(w-1, 20))
-			lines = append(lines, string(r[:n]))
-			r = r[n:]
+		for _, l := range wrap(t, frameWidth()-2) {
+			lines = append(lines, " "+l)
 		}
 	}
 	drainKeys()
-	draw(append(lines, "", dim+"Enter continue · q quit")...)
+	show(lines, "Enter continue · q quit")
 	for {
 		switch <-keys {
 		case "enter":
@@ -228,13 +235,14 @@ func notice(title string, text ...string) bool {
 // connect asks which PC to pull from until one answers.
 func connect(cfg *settings) (*lan.Client, bool) {
 	for {
+		section = "LAN update · 1/4 The other PC"
 		var rows []row
 		if cfg.Host != "" {
-			rows = append(rows, row{"Last used: " + cfg.Host, green})
+			rows = append(rows, item("u", "Last used", cfg.Host))
 		}
 		n := len(rows)
-		rows = append(rows, row{"Search the LAN", ""}, row{"Type the other PC's name or IP address", ""})
-		i, k := choose([]string{bold + "Step 1/4 · The other PC", dim + `It must be running everglow-sync in "serve" mode.`},
+		rows = append(rows, item("s", "Search", "find PCs on the LAN"), item("t", "Type", "a name or IP address"))
+		i, k := choose([]string{` It must be running everglow-sync in "serve" mode.`},
 			rows, "Enter select · q quit", 0, "q")
 		if k != "enter" {
 			return nil, false
@@ -261,7 +269,7 @@ func connect(cfg *settings) (*lan.Client, bool) {
 			code = v
 		}
 		c := &lan.Client{Host: host, Code: code}
-		draw(bold + "Connecting to " + host + " …")
+		show([]string{" Connecting to " + host + " …"}, "please wait")
 		if _, err := core.Fetch(context.Background(), c); err != nil {
 			cfg.Code = "" // ask again next time
 			if !notice(red+"Could not use "+host, err.Error()) {
@@ -284,7 +292,7 @@ func connect(cfg *settings) (*lan.Client, bool) {
 }
 
 func search() (string, bool) {
-	draw(bold+"Searching the LAN…", "", "Waiting for PCs running serve mode.")
+	show([]string{" Searching the LAN for PCs in serve mode …"}, "please wait")
 	found := lan.Discover(2 * time.Second)
 	if len(found) == 0 {
 		notice("Nothing found", "Start everglow-sync in serve mode on the other PC and allow it through the firewall, or type its IP address.")
@@ -292,9 +300,9 @@ func search() (string, bool) {
 	}
 	var rows []row
 	for _, f := range found {
-		rows = append(rows, row{f.Name + "  " + f.Addr, ""})
+		rows = append(rows, row{text: padRight(f.Name, 24) + f.Addr})
 	}
-	i, k := choose([]string{bold + "PCs sharing a game"}, rows, "Enter select · Backspace back", 0, "back")
+	i, k := choose([]string{" PCs sharing a game"}, rows, "Enter select · Backspace back", 0, "back")
 	if k != "enter" {
 		return "", false
 	}
@@ -316,7 +324,7 @@ func serve(dir string) string {
 			}
 		}
 		var result string
-		if dir, result = browse("Game folder to share", dir, false, valid); result != "ok" {
+		if dir, result = browse("Serve · Game folder to share", dir, false, valid); result != "ok" {
 			return "Cancelled."
 		}
 	}
@@ -364,6 +372,7 @@ func serve(dir string) string {
 	clock := time.NewTicker(300 * time.Millisecond)
 	defer clock.Stop()
 	drainKeys()
+	section = "Serve"
 	for {
 		select {
 		case k := <-keys:
@@ -371,32 +380,34 @@ func serve(dir string) string {
 				return "Stopped serving."
 			}
 		case <-clock.C:
-			w, _ := termSize()
-			lines := []string{bold + green + "Serving (read-only)", fit(dir, w-1), "",
-				"Address:      " + bold + strings.Join(ips, ", "),
-				"Pairing code: " + bold + code, "",
-				dim + "Keep this open while the other PC updates. Do not run the launcher meanwhile.", "",
-				fmt.Sprintf("Delta threshold: %d MB", core.DeltaMin>>20)}
+			w := frameWidth()
+			lines := []string{
+				field("Status", green+"● serving, read-only"),
+				field("Game folder", fit(dir, w-16)),
+				field("Address", bold+strings.Join(ips, ", ")),
+				field("Pairing code", bold+code),
+				field("Delta from", fmt.Sprintf("%d MB", core.DeltaMin>>20)),
+				rule()}
 			if st := server.Status(); st.File != "" {
-				lines = append(lines, "Indexing "+fit(st.File, w-10),
-					bar(st.Done, st.Size, 40)+fmt.Sprintf(" %d%%", st.Done*100/max(st.Size, 1)))
+				lines = append(lines, field("Indexing", fit(st.File, w-16)),
+					field("", bar(st.Done, st.Size, 40)+fmt.Sprintf(" %d%%", st.Done*100/max(st.Size, 1))))
 				if st.Left > 0 {
-					left := fmt.Sprintf("%d of %d large files left (%s)", st.Left, st.Total, size(st.LeftBytes))
+					left := fmt.Sprintf("%d of %d large files (%s)", st.Left, st.Total, size(st.LeftBytes))
 					if st.ETA > 0 {
 						left += ", about " + (time.Duration(st.ETA) * time.Second).String()
 					}
-					lines = append(lines, left)
+					lines = append(lines, field("Left", left))
 				}
 			} else {
-				lines = append(lines, green+"Idle: nothing left to index")
+				lines = append(lines, field("Indexing", "nothing left"))
 			}
-			lines = append(lines, "")
+			lines = append(lines, rule(), dim+" Keep this open while the other PC updates. Do not run the launcher.")
 			mu.Lock()
 			for _, l := range logs {
-				lines = append(lines, fit(l, w-1))
+				lines = append(lines, " "+fit(l, w-1))
 			}
 			mu.Unlock()
-			draw(append(lines, "", dim+"q stop")...)
+			show(lines, "q stop serving")
 		}
 	}
 }
@@ -441,6 +452,7 @@ func checkTarget(dir string) error {
 // browse lets the user walk folders and continue only from a valid one.
 // With override, a readable folder that fails check can still be chosen. The result is "ok", "leave" or "quit".
 func browse(title, dir string, override bool, check func(string) error) (string, string) {
+	section = title
 	if dir != "" {
 		dir = filepath.Clean(dir)
 	}
@@ -452,7 +464,7 @@ func browse(title, dir string, override bool, check func(string) error) (string,
 		if dir == "" {
 			names = drives()
 		} else {
-			draw(bold+title, "Reading "+dir+" …")
+			show([]string{" Reading " + dir + " …"}, "please wait")
 			list, err := os.ReadDir(dir)
 			for _, e := range list {
 				if e.IsDir() {
@@ -476,9 +488,9 @@ func browse(title, dir string, override bool, check func(string) error) (string,
 		}
 		var rows []row
 		for _, n := range names {
-			rows = append(rows, row{n, ""})
+			rows = append(rows, row{text: n})
 		}
-		i, k := choose([]string{bold + title, "Folder: " + dir, status}, rows,
+		i, k := choose([]string{field("Folder", fit(dir, frameWidth()-16)), " " + status}, rows,
 			"Enter open · Backspace up · c continue · p type path · r recheck · q quit", sel, "back", "c", "p", "r", "q")
 		sel = 0
 		switch k {
@@ -549,14 +561,11 @@ func scan(client *lan.Client, target string, repair bool) (*core.Plan, error) {
 				cancel()
 			}
 		case <-clock.C:
-			w, _ := termSize()
 			mu.Lock()
 			now := t
 			mu.Unlock()
 			spin++
-			draw(bold+"Step 4/4 · Checking files "+string(`|/-\`[spin%4]), "",
-				bar(int64(now.n), int64(now.total), 40)+fmt.Sprintf(" %d/%d", now.n, now.total),
-				dim+fit(now.path, w-1), "", "Elapsed "+time.Since(start).Round(time.Second).String(), dim+"Esc cancel")
+			show(checking(now.n, now.total, now.path, spin, time.Since(start)), "Esc cancel")
 		}
 	}
 }
@@ -572,24 +581,24 @@ func report(p *core.Plan) string {
 		for _, c := range p.Changes {
 			if c.Kind == kind {
 				color, sign := [3]string{green, yellow, red}[kind], [3]string{"+", "~", "-"}[kind]
-				rows = append(rows, row{fmt.Sprintf("%s %10s  %s", sign, size(c.Entry.Size), c.Path), color})
+				rows = append(rows, row{text: fmt.Sprintf("%s %10s  %s", sign, size(c.Entry.Size), fit(c.Path, frameWidth()-17)), color: color})
 			}
 		}
 	}
 	download, peak := p.Totals()
-	header := []string{bold + "Report",
-		fmt.Sprintf("%s+%d add  %s~%d replace  %s-%d delete%s  %d unchanged", green, count[0], yellow, count[1], red, count[2], reset,
-			len(p.Source.Files)-count[0]-count[1]),
-		fmt.Sprintf("%s to update · extra disk space needed %s", size(download), size(peak)),
-		dim + "Large changed files fetch only the parts that differ."}
+	header := []string{
+		field("Changes", fmt.Sprintf("%s+%d add  %s~%d replace  %s-%d delete%s  %d unchanged", green, count[0], yellow, count[1], red, count[2], reset,
+			len(p.Source.Files)-count[0]-count[1])),
+		field("To update", bold+size(download)+reset+" (large files fetch only what differs)"),
+		field("Space needed", size(peak))}
 	free, known := freeSpace(p.Target)
 	// Partial downloads already on disk are counted in free space, so this errs on the safe side.
 	short := known && free < peak+256<<20
 	if short {
-		header = append(header, red+"Not enough free space: "+size(free)+" available")
+		header = append(header, field("Problem", red+"not enough free space, "+size(free)+" available"))
 	}
 	if len(rows) == 0 {
-		rows = []row{{"Already up to date. Accept to record the source's version.", green}}
+		rows = []row{{text: "Already up to date. Accept to record the source's version.", color: green}}
 	}
 	at := 0
 	for {
@@ -650,13 +659,26 @@ func transfer(p *core.Plan) (int64, error) {
 			if speed > 1024 {
 				eta = time.Duration(float64(c.All-c.Done) / speed * float64(time.Second)).Round(time.Second).String()
 			}
-			w, _ := termSize()
-			draw(bold+"Transferring", "",
-				fmt.Sprintf("File %d/%d", c.Index, c.Count), fit(c.Path, w-1),
-				bar(c.FileDone, c.FileAll, 40)+" "+size(c.FileDone)+" / "+size(c.FileAll), "",
-				"Total", bar(c.Done, c.All, 40)+" "+size(c.Done)+" / "+size(c.All),
-				size(int64(speed))+"/s · left "+eta, "From the network: "+size(c.Fetched), yellow+fit(c.Status, w-1),
-				dim+"Esc pause and exit (safe; resumes next run)")
+			show([]string{
+				field("File", fmt.Sprintf("%d of %d", c.Index, c.Count)),
+				field("Name", fit(c.Path, frameWidth()-16)),
+				field("", bar(c.FileDone, c.FileAll, 40)+" "+size(c.FileDone)+" / "+size(c.FileAll)),
+				rule(),
+				field("Total", bar(c.Done, c.All, 40)+" "+size(c.Done)+" / "+size(c.All)),
+				field("Speed", size(int64(speed))+"/s · left "+eta),
+				field("From network", size(c.Fetched)),
+				" " + yellow + fit(c.Status, frameWidth()-2)},
+				"Esc pause and exit (safe; resumes next run)")
 		}
+	}
+}
+
+// checking is the body of both scan screens.
+func checking(done, total int, path string, spin int, took time.Duration) []string {
+	return []string{
+		field("Checking", string(`|/-\`[spin%4])),
+		field("", bar(int64(done), int64(max(total, 1)), 40)+fmt.Sprintf(" %d/%d", done, total)),
+		field("File", dim+fit(path, frameWidth()-16)),
+		field("Elapsed", took.Round(time.Second).String()),
 	}
 }

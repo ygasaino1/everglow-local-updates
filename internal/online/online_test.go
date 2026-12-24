@@ -204,3 +204,43 @@ func TestBadSignatureAndUnfinishedUpdate(t *testing.T) {
 		t.Fatal("embedded key")
 	}
 }
+
+func TestBrokenDiffFallsBackToFullFile(t *testing.T) {
+	s, f, game, want := setup(t)
+	p := plan(t, s, game)
+	var diff string
+	for _, c := range p.Changes {
+		if c.Delta != nil {
+			diff = c.Delta.SHA256
+		}
+	}
+	// A diff in a format this build does not understand, with a valid hash.
+	odd := []byte("EGD2 something new")
+	for i := range p.Changes {
+		if p.Changes[i].Delta != nil {
+			p.Changes[i].Delta = &Delta{Blob: blob(odd), FromSHA256: p.Changes[i].Delta.FromSHA256}
+		}
+	}
+	f.blobs[sum(odd)] = odd
+	if Apply(context.Background(), p, func(Progress) {}) == nil {
+		t.Fatal("expected failure")
+	}
+	raw, _ := os.ReadFile(full(game, badDiffs))
+	if !strings.Contains(string(raw), sum(odd)) || diff == "" {
+		t.Fatal("failure not remembered")
+	}
+	// Once the server's diff is known to be bad, the full file is planned.
+	remember(game, diff)
+	p = plan(t, s, game)
+	for _, c := range p.Changes {
+		if c.Delta != nil {
+			t.Fatal("bad diff offered again")
+		}
+	}
+	if err := Apply(context.Background(), p, func(Progress) {}); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := os.ReadFile(full(game, "Data/patch.MPQ")); !bytes.Equal(got, want["Data/patch.MPQ"]) {
+		t.Fatal("wrong content")
+	}
+}

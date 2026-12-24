@@ -25,16 +25,19 @@ func updateOnline() string {
 	for {
 		switch step {
 		case 0:
-			dir, result := browse("Online 1/3 · Game folder on THIS PC", defaultTarget(exeDir(), cfg.Target), true, checkTarget)
+			dir, result := browse("Online update · 1/3 Game folder on this PC", defaultTarget(exeDir(), cfg.Target), true, checkTarget)
 			if result != "ok" {
 				return "Cancelled."
 			}
 			cfg.Target, step = dir, 1
 			saveSettings(cfg)
 		case 1:
-			rows := []row{{"Check   trust hashes.json for files with unchanged size and time", green},
-				{"Repair  hash every game file (slow)", yellow}}
-			i, k := choose([]string{bold + "Online 2/3 · Mode"}, rows, "Enter select · Backspace back · q quit", 0, "back", "q")
+			section = "Online update · 2/3 Mode"
+			rows := []row{item("c", "Check", "hash only files whose size or time changed"),
+				item("r", "Repair", "hash every game file (slow)")}
+			i, k := choose([]string{field("Game folder", fit(cfg.Target, frameWidth()-16)),
+				field("Release", installedRelease(cfg.Target))}, rows,
+				"Enter select · Backspace back · q quit", 0, "back", "q")
 			switch k {
 			case "back":
 				step = 0
@@ -44,6 +47,7 @@ func updateOnline() string {
 				return "Cancelled."
 			}
 		case 2:
+			section = "Online update · 3/3 Checking"
 			var err error
 			plan, received, err = scanOnline(server, cfg.Target, repair)
 			if errors.Is(err, context.Canceled) {
@@ -59,6 +63,7 @@ func updateOnline() string {
 			}
 			step = 3
 		case 3:
+			section = "Online update · Report"
 			switch reportOnline(plan, received) {
 			case "back":
 				step = 1
@@ -71,6 +76,7 @@ func updateOnline() string {
 				continue
 			}
 			started := time.Now()
+			section = "Online update · Transfer"
 			fetched, err := applyOnline(plan)
 			if err == nil {
 				return summaryOnline(plan, fetched, time.Since(started))
@@ -78,11 +84,12 @@ func updateOnline() string {
 			var resume *online.ResumeError
 			if errors.As(err, &resume) {
 				drainKeys()
-				_, k := choose([]string{bold + red + "Cannot resume " + resume.Path, "",
-					fmt.Sprintf("Starting again downloads all %s.", size(resume.Blob.Size))},
-					[]row{{"Keep the partial file and stop", green}, {"Press y to discard it and download again", yellow}},
-					"Enter stop · y start again", 0, "y")
-				if k != "y" {
+				i, k := choose([]string{
+					" " + bold + red + "Cannot resume " + fit(resume.Path, frameWidth()-16),
+					fmt.Sprintf(" Starting again downloads all %s.", size(resume.Blob.Size))},
+					[]row{item("k", "Keep", "the partial file and stop"), item("y", "Download again", "discard the partial file")},
+					"Enter select · q quit", 0, "q")
+				if k != "enter" || i != 1 {
 					return "Stopped. The partial download was kept."
 				}
 				online.Discard(plan.Game, resume.Blob)
@@ -131,14 +138,11 @@ func scanOnline(server online.Server, game string, repair bool) (*online.Plan, i
 				cancel()
 			}
 		case <-clock.C:
-			w, _ := termSize()
 			mu.Lock()
 			d, t, p := done, total, path
 			mu.Unlock()
 			spin++
-			draw(bold+"Online 3/3 · Checking "+string(`|/-\`[spin%4]), "",
-				bar(int64(d), int64(max(t, 1)), 40)+fmt.Sprintf(" %d/%d", d, t), dim+fit(p, w-1), "",
-				"Elapsed "+time.Since(start).Round(time.Second).String(), dim+"Esc cancel")
+			show(checking(d, t, p, spin, time.Since(start)), "Esc cancel")
 		}
 	}
 }
@@ -154,45 +158,44 @@ func reportOnline(p *online.Plan, received int64) string {
 			}
 			count[kind]++
 			color, sign := [3]string{green, yellow, red}[kind], [3]string{"+", "~", "-"}[kind]
-			text := fmt.Sprintf("%s %10s  %s", sign, size(c.OldSize), c.Path)
+			path := fit(c.Path, frameWidth()-32)
+			text := fmt.Sprintf("%s %10s  %-14s %s", sign, size(c.OldSize), "", path)
 			if kind != core.Delete {
 				how := "full"
 				if c.Delta != nil {
 					how = "diff " + size(c.Blob().Size)
 				}
-				text = fmt.Sprintf("%s %10s  %-14s %s", sign, size(c.File.Size), how, c.Path)
+				text = fmt.Sprintf("%s %10s  %-14s %s", sign, size(c.File.Size), how, path)
 			}
-			rows = append(rows, row{text, color})
+			rows = append(rows, row{text: text, color: color})
 		}
 	}
 	fullSize, download, space := p.Totals()
 	changes := []string{
-		fmt.Sprintf("%s+%d add  %s~%d replace  %s-%d delete%s  %d unchanged", green, count[0], yellow, count[1], red, count[2], reset,
-			len(p.Release.Files)-count[0]-count[1]),
-		bold + "To download: " + size(download) + reset +
-			fmt.Sprintf("  (files changing: %s) · space needed %s", size(fullSize), size(space))}
+		field("Changes", fmt.Sprintf("%s+%d add  %s~%d replace  %s-%d delete%s  %d unchanged", green, count[0], yellow, count[1], red, count[2], reset,
+			len(p.Release.Files)-count[0]-count[1])),
+		field("To download", bold+size(download)+reset+"  (files changing: "+size(fullSize)+")"),
+		field("Space needed", size(space))}
 	if p.Stale > 0 {
-		changes = append(changes, yellow+size(p.Stale)+" of earlier downloads no longer match and will be removed")
+		changes = append(changes, field("Old downloads", yellow+size(p.Stale)+" no longer match; will be removed"))
 	}
 	free, known := freeSpace(p.Game)
 	short := known && free < space+256<<20
 	if short {
-		changes = append(changes, red+"Not enough free space: "+size(free)+" available")
+		changes = append(changes, field("Problem", red+"not enough free space, "+size(free)+" available"))
 	}
 	if len(rows) == 0 {
-		rows = []row{{"Already up to date. Accept to record the release.", green}}
+		rows = []row{{text: "Already up to date. Accept to record the release.", color: green}}
 	}
 	drainKeys()
 	at := 0
 	_, h := termSize()
-	w, _ := termSize()
 	// Details are shown when they leave room for the file list.
-	details := h-len(releaseInfo(p.Release, received, w))-len(changes) >= 10
+	details := h-len(releaseInfo(p.Release, received, frameWidth()))-len(changes) >= 12
 	for {
-		w, _ := termSize()
-		header := []string{bold + "Release " + p.Release.Version}
+		header := []string{field("Release", p.Release.Version)}
 		if details {
-			header = releaseInfo(p.Release, received, w)
+			header = releaseInfo(p.Release, received, frameWidth())
 		}
 		i, k := choose(append(header, changes...), rows,
 			"↑↓ scroll · y accept · i release details · Backspace back · q quit", at, "y", "i", "back", "q")
@@ -224,9 +227,11 @@ func releaseInfo(r *online.Release, received int64, width int) []string {
 		list = size(received) + " received"
 	}
 	lines := []string{
-		bold + r.Realm + " " + r.Version + reset + fmt.Sprintf("  (client build %d)", r.ClientBuild),
-		dim + fmt.Sprintf("signature OK (RSA-%d) · payload %.16s · list %s", r.KeyBits, r.PayloadSHA256, list),
-		fmt.Sprintf("total    %s in %d files", size(total), len(r.Files)),
+		field("Release", bold+r.Version+reset),
+		field("Client", fmt.Sprintf("%s, build %d", r.Realm, r.ClientBuild)),
+		field("Signature", fmt.Sprintf("OK (RSA-%d) · payload %.16s", r.KeyBits, r.PayloadSHA256)),
+		field("Release list", list),
+		field("Total", fmt.Sprintf("%s in %d files", size(total), len(r.Files))),
 	}
 	kinds := make([]string, 0, len(count))
 	for k := range count {
@@ -234,16 +239,16 @@ func releaseInfo(r *online.Release, received int64, width int) []string {
 	}
 	sort.Strings(kinds)
 	for _, k := range kinds {
-		lines = append(lines, fmt.Sprintf("  %-7s%4d files  %10s", k, count[k], size(bytes[k])))
+		lines = append(lines, field("  "+k, fmt.Sprintf("%4d files  %10s", count[k], size(bytes[k]))))
 	}
-	lines = append(lines, fmt.Sprintf("launcher %s · storefront %s · shadowlands %s (%d files)",
-		r.Launcher.Version, r.Storefront.Version, r.Shadowlands.Version, len(r.Shadowlands.Files)))
-	for i, l := range wrap(r.Notes, width-10) {
-		label := "         "
+	lines = append(lines, field("Launcher", fmt.Sprintf("%s · storefront %s", r.Launcher.Version, r.Storefront.Version)),
+		field("Shadowlands", fmt.Sprintf("%s (%d files)", r.Shadowlands.Version, len(r.Shadowlands.Files))))
+	for i, l := range wrap(r.Notes, width-17) {
+		label := ""
 		if i == 0 {
-			label = "notes    "
+			label = "Notes"
 		}
-		lines = append(lines, label+l)
+		lines = append(lines, field(label, l))
 	}
 	return lines
 }
@@ -320,18 +325,20 @@ func applyOnline(p *online.Plan) (int64, error) {
 				speed = 0.7*speed + 0.3*float64(max(c.Fetched-last, 0))/dt
 				last, then = c.Fetched, now
 			}
-			w, _ := termSize()
-			lines := []string{bold + c.Phase, "", fmt.Sprintf("File %d/%d", c.Index, c.Count), fit(c.Path, w-1),
-				bar(c.FileDone, c.FileAll, 40) + " " + size(c.FileDone) + " / " + size(c.FileAll)}
+			lines := []string{
+				field("Step", c.Phase),
+				field("File", fmt.Sprintf("%d of %d", c.Index, c.Count)),
+				field("Name", fit(c.Path, frameWidth()-16)),
+				field("", bar(c.FileDone, c.FileAll, 40)+" "+size(c.FileDone)+" / "+size(c.FileAll))}
 			if c.Phase == "Downloading" {
 				eta := "--"
 				if speed > 1024 {
 					eta = time.Duration(float64(c.All-c.Done) / speed * float64(time.Second)).Round(time.Second).String()
 				}
-				lines = append(lines, "", "Total", bar(c.Done, c.All, 40)+" "+size(c.Done)+" / "+size(c.All),
-					size(int64(speed))+"/s · left "+eta)
+				lines = append(lines, rule(), field("Total", bar(c.Done, c.All, 40)+" "+size(c.Done)+" / "+size(c.All)),
+					field("Speed", size(int64(speed))+"/s · left "+eta))
 			}
-			draw(append(lines, "", yellow+fit(c.Status, w-1), dim+"Esc pause and exit (downloads resume next run)")...)
+			show(append(lines, " "+yellow+fit(c.Status, frameWidth()-2)), "Esc pause and exit (downloads resume next run)")
 		}
 	}
 }
@@ -339,9 +346,13 @@ func applyOnline(p *online.Plan) (int64, error) {
 func summaryOnline(p *online.Plan, fetched int64, took time.Duration) string {
 	msg := fmt.Sprintf("Done. %d changes; the game is at release %s.", len(p.Changes), p.Release.Version)
 	drainKeys()
-	draw(bold+green+"✓ Completed", "", msg, "",
-		fmt.Sprintf("%s received, in %s", size(fetched), took.Round(time.Second)),
-		"Start the game with Wow.exe.", "", dim+"Press Enter to close")
+	section = "Online update · Done"
+	show([]string{" " + bold + green + "✓ Completed", "",
+		field("Changes", fmt.Sprintf("%d", len(p.Changes))),
+		field("Release", p.Release.Version),
+		field("Received", size(fetched)),
+		field("Time", took.Round(time.Second).String()), "",
+		" Start the game with Wow.exe."}, "Press Enter to close")
 	for {
 		switch <-keys {
 		case "enter", "esc", "q", "quit":
