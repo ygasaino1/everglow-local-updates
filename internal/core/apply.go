@@ -134,6 +134,7 @@ func Apply(ctx context.Context, p *Plan, report func(Progress)) error {
 		return err
 	}
 	PruneCache(p.Target, p.Source.Files)
+	_ = os.Remove(full(p.Target, Incomplete))
 	// Also removes partial files left by earlier versions.
 	old, _ := filepath.Glob(filepath.Join(p.Target, StageDir, "*.part"))
 	for _, f := range old {

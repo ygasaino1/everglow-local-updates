@@ -170,3 +170,6 @@ func (p *Plan) Totals() (download, peak int64) {
 	}
 	return
 }
+
+// HashFile returns a file's SHA-256 in hex.
+func HashFile(ctx context.Context, path string) (string, error) { return hashFile(ctx, path) }

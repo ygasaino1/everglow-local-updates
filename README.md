@@ -23,6 +23,23 @@ are cached in `.everglow-sync/chunks/`, named after each file's hash. PC1
 indexes large files in the background when serving starts, so the first run
 reads most of the game data once.
 
+## Online update (experimental, `online` branch)
+
+Updates a game folder from the official server without the launcher. It is an
+unofficial client; check the server's rules before relying on it.
+
+- The release list is signature-checked with the launcher's public key.
+- The report shows files and download size before anything is fetched. Diffs
+  (`EGD1`) are used when your copy is a version the server offers one for.
+- Everything is downloaded before the game is changed. Downloads resume; a
+  finished one is never fetched again.
+- Each file is rebuilt beside the old one, verified, then swapped in.
+- `.everglow-updates/hashes.json` and `installed.json` are updated, so LAN
+  sync keeps working. Start the game with `Wow.exe`.
+
+Downloads live in `.everglow-sync/online/`. While `incomplete` exists there, the
+folder is half updated: run the update again before playing.
+
 ## Settings
 
 On first run the app writes `everglow-sync.config` beside the `.exe`:

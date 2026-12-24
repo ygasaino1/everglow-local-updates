@@ -77,13 +77,17 @@ func exeDir() string {
 }
 
 func start() string {
-	rows := []row{{"Update this PC from another PC", green}, {"Share this PC's game folder (serve)", ""}}
+	rows := []row{{"Update this PC from another PC (LAN, offline)", green},
+		{"Share this PC's game folder (serve)", ""},
+		{"Update this PC from the Everglow server (online, experimental)", yellow}}
 	i, k := choose([]string{bold + "everglow-sync " + version}, rows, "Enter select · q quit", 0, "q")
 	switch {
 	case k != "enter":
 		return "Cancelled."
 	case i == 1:
 		return serve("")
+	case i == 2:
+		return updateOnline()
 	}
 	return pull()
 }
