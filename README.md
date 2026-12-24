@@ -8,6 +8,7 @@ internet data as possible. Download `everglow-sync.exe` from **Releases**.
 | `O` | **Online update:** from the official server, showing the download size first |
 | `L` | **LAN update:** from another PC, using no internet data |
 | `S` | **Serve:** let another PC update from this one |
+| `U` | **App update:** check for a newer `everglow-sync` and install it |
 
 ## LAN update
 
@@ -26,6 +27,13 @@ the server offers one for your version. Downloads resume if interrupted. Start
 the game with `Wow.exe`.
 
 If an update stops partway, run it again before playing.
+
+## Updating the app
+
+The app only checks when you press `U`, and shows the size and changes before
+downloading. It verifies the file's checksum, checks that it starts, then
+replaces itself. The checksum does not prove who published a release: protect
+write access to the repository.
 
 ## Settings
 

@@ -76,6 +76,21 @@ func gameRunning() bool {
 	return err == nil && (strings.Contains(s, `"wow.exe"`) || strings.Contains(s, `"everglow launcher.exe"`))
 }
 
+// relaunch opens the app in its own window.
+func relaunch(exe string) error {
+	verb, _ := syscall.UTF16PtrFromString("open")
+	file, err := syscall.UTF16PtrFromString(exe)
+	if err != nil {
+		return err
+	}
+	r, _, err := syscall.NewLazyDLL("shell32.dll").NewProc("ShellExecuteW").Call(0,
+		uintptr(unsafe.Pointer(verb)), uintptr(unsafe.Pointer(file)), 0, 0, 1)
+	if r <= 32 {
+		return err
+	}
+	return nil
+}
+
 func drives() []string {
 	var d []string
 	for c := 'C'; c <= 'Z'; c++ {

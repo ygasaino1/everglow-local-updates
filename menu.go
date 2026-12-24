@@ -54,13 +54,15 @@ func mainMenu() string {
 		field("Game folder", fit(orUnset(game), frameWidth()-16)),
 		field("Release", installedRelease(game)),
 		field("Last LAN PC", fit(orUnset(cfg.Host), frameWidth()-16)),
+		field("App", appStatus(cfg)),
 	}
 	items := []row{
 		item("o", "Online update", "from the Everglow server"),
 		item("l", "LAN update", "from another PC"),
 		item("s", "Serve", "share this PC"),
+		item("u", "App update", "check GitHub (a few KB)"),
 	}
-	i, k := choose(info, items, "O / L / S or ↑↓ · Enter select · q quit", 0, "q")
+	i, k := choose(info, items, "O / L / S / U or ↑↓ · Enter select · q quit", 0, "q")
 	if k != "enter" {
 		return ""
 	}

@@ -5,6 +5,7 @@
 | `main.go` | Startup, LAN update and serve screens, folder browser |
 | `online.go` | Online update screens |
 | `menu.go` | First screen |
+| `appupdate.go`, `internal/selfupdate/` | The app updating itself from GitHub releases |
 | `ui.go`, `fuzzy.go` | Shared screen layout, keys, list widget, `/` filter |
 | `config.go` | `everglow-sync.config` |
 | `console_windows.go` | Console modes, disk space, sleep, process check |

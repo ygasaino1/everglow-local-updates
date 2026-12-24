@@ -42,6 +42,9 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # the release notes come from the commit history
       - uses: actions/download-artifact@v8
         with:
           name: everglow-sync
@@ -54,4 +57,7 @@ jobs:
           flags=()
           # v0.x and suffixed tags (v1.0.0-rc1) are marked as pre-releases.
           if [[ "$TAG" == v0.* || "$TAG" == *-* ]]; then flags+=(--prerelease); fi
-          gh release create "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes "${flags[@]}"
+          # The app shows these notes before updating itself.
+          previous="$(git describe --tags --abbrev=0 "$TAG^" 2>/dev/null || true)"
+          git log --no-merges --pretty='- %s' ${previous:+"$previous.."}"$TAG" | head -20 > notes.md
+          gh release create "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --verify-tag --notes-file notes.md "${flags[@]}"

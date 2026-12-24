@@ -17,12 +17,21 @@ import (
 
 	"github.com/ygasaino1/everglow-local-updates/internal/core"
 	"github.com/ygasaino1/everglow-local-updates/internal/lan"
+	"github.com/ygasaino1/everglow-local-updates/internal/selfupdate"
 )
 
 // version is set by the release build.
 var version = "dev"
 
 func main() {
+	// Used by the updater to check that a downloaded build starts.
+	if len(os.Args) == 2 && os.Args[1] == "--version" {
+		fmt.Println(version)
+		return
+	}
+	if exe, err := os.Executable(); err == nil {
+		selfupdate.Cleanup(exe)
+	}
 	restore, err := initConsole()
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "needs an interactive terminal:", err)
@@ -51,7 +60,10 @@ func main() {
 	fmt.Println(msg)
 }
 
-type settings struct{ Host, Code, Target, Shared string }
+type settings struct {
+	Host, Code, Target, Shared string
+	Latest, Checked            string // result of the last app update check
+}
 
 func settingsPath() string {
 	d, _ := os.UserConfigDir()
@@ -78,15 +90,22 @@ func exeDir() string {
 }
 
 func start() string {
-	switch mainMenu() {
-	case "o":
-		return updateOnline()
-	case "l":
-		return pull()
-	case "s":
-		return serve("")
+	for {
+		switch mainMenu() {
+		case "o":
+			return updateOnline()
+		case "l":
+			return pull()
+		case "s":
+			return serve("")
+		case "u":
+			if msg, replaced := updateApp(); replaced {
+				return msg
+			}
+		default:
+			return "Cancelled."
+		}
 	}
-	return "Cancelled."
 }
 
 func pull() string {
