@@ -27,7 +27,16 @@ stall_timeout_s = 30
 
 # Network port. Must be the same on both PCs.
 port = 47800
+` + channelDefault
+
+const channelDefault = `
+# App updates: stable, or experimental to also get releases that are still
+# marked as pre-release.
+update_channel = stable
 `
+
+// takeExperimental is set by update_channel.
+var takeExperimental bool
 
 // loadConfig applies the file beside the app, creating it on first run.
 // It returns a warning for each line that was ignored.
@@ -48,6 +57,14 @@ func loadConfig(path string) []string {
 		"stall_timeout_s": {5, 3600, func(v int) { lan.Idle = time.Duration(v) * time.Second }},
 		"port":            {1, 65535, func(v int) { lan.Port = v }},
 	}
+	// Configs written by older versions lack the channel: add it, so it can be found.
+	if !strings.Contains(string(b), "update_channel") {
+		if f, err := os.OpenFile(path, os.O_WRONLY|os.O_APPEND, 0o644); err == nil {
+			_, _ = f.WriteString(strings.ReplaceAll(channelDefault, "\n", "\r\n"))
+			f.Close()
+		}
+	}
+	takeExperimental = false
 	var warnings []string
 	text := strings.TrimPrefix(string(b), "\ufeff") // Notepad may add a BOM
 	for i, line := range strings.Split(text, "\n") {
@@ -56,6 +73,13 @@ func loadConfig(path string) []string {
 			continue
 		}
 		key, value, _ := strings.Cut(line, "=")
+		if strings.TrimSpace(key) == "update_channel" {
+			switch v := strings.ToLower(strings.TrimSpace(value)); v {
+			case "stable", "experimental":
+				takeExperimental = v == "experimental"
+				continue
+			}
+		}
 		s, known := settings[strings.TrimSpace(key)]
 		n, err := strconv.Atoi(strings.TrimSpace(value))
 		if !known || err != nil || n < s.min || n > s.max {

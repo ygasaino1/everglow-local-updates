@@ -45,10 +45,10 @@ func TestUpdate(t *testing.T) {
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/list":
-			asset := func(tag string) string {
-				return fmt.Sprintf(`{"tag_name":%q,"body":"- change","assets":[{"name":"everglow-sync.exe","size":%d,"browser_download_url":"%s/exe"},{"name":"SHA256SUMS.txt","browser_download_url":"%s/sums"}]}`, tag, len(app), base, base)
+			asset := func(tag string, pre bool) string {
+				return fmt.Sprintf(`{"tag_name":%q,"prerelease":%t,"body":"- change","assets":[{"name":"everglow-sync.exe","size":%d,"browser_download_url":"%s/exe"},{"name":"SHA256SUMS.txt","browser_download_url":"%s/sums"}]}`, tag, pre, len(app), base, base)
 			}
-			fmt.Fprintf(w, `[%s,%s,{"tag_name":"v2.0.0","draft":true}]`, asset("v0.8.0"), asset("v0.9.0"))
+			fmt.Fprintf(w, `[%s,%s,{"tag_name":"v2.0.0","draft":true}]`, asset("v0.8.0", false), asset("v0.9.0", true))
 		case "/exe":
 			w.Write(app)
 		case "/sums":
@@ -61,10 +61,11 @@ func TestUpdate(t *testing.T) {
 	API = base + "/list"
 
 	ctx := context.Background()
-	r, err := Latest(ctx)
-	if err != nil || r.Version != "v0.9.0" {
-		t.Fatal(r, err)
+	found, err := Latest(ctx)
+	if err != nil || found.Stable.Version != "v0.8.0" || found.Experimental.Version != "v0.9.0" || !found.Experimental.Experimental {
+		t.Fatal(found, err)
 	}
+	r := found.Experimental
 	exe := filepath.Join(t.TempDir(), "everglow-sync.exe")
 	os.WriteFile(exe, []byte("old"), 0o755)
 
@@ -87,4 +88,26 @@ func TestUpdate(t *testing.T) {
 		t.Fatal("not replaced")
 	}
 	Cleanup(exe)
+}
+
+func TestChoose(t *testing.T) {
+	for _, c := range []struct {
+		stable, experimental, current string
+		take                          bool
+		offer, other                  string
+	}{
+		{"v2.0.0", "", "v1.0.0", false, "v2.0.0", ""},
+		{"v1.0.0", "v1.1.0", "v1.0.0", false, "", "v1.1.0"},
+		{"v1.0.0", "v1.1.0", "v1.0.0", true, "v1.1.0", ""},
+		{"v1.1.0", "v1.2.0", "v1.0.0", false, "v1.1.0", "v1.2.0"},
+		{"v1.1.0", "v1.2.0", "v1.0.0", true, "v1.2.0", ""},
+		{"v1.2.0", "v1.1.0", "v1.0.0", true, "v1.2.0", ""},
+		{"v1.0.0", "v1.0.0", "v1.3.0", true, "", ""},
+		{"", "v0.8.0", "v0.7.1", false, "", "v0.8.0"},
+	} {
+		offer, other := Choose(c.stable, c.experimental, c.current, c.take)
+		if offer != c.offer || other != c.other {
+			t.Error(c, offer, other)
+		}
+	}
 }

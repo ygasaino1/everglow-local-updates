@@ -54,10 +54,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
         run: |
-          flags=()
-          # v0.x and suffixed tags (v1.0.0-rc1) are marked as pre-releases.
-          if [[ "$TAG" == v0.* || "$TAG" == *-* ]]; then flags+=(--prerelease); fi
+          # Every release starts as experimental. The owner unticks "pre-release"
+          # on GitHub to make it stable.
           # The app shows these notes before updating itself.
           previous="$(git describe --tags --abbrev=0 "$TAG^" 2>/dev/null || true)"
           git log --no-merges --pretty='- %s' ${previous:+"$previous.."}"$TAG" | head -20 > notes.md
-          gh release create "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --verify-tag --notes-file notes.md "${flags[@]}"
+          gh release create "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --verify-tag --notes-file notes.md --prerelease

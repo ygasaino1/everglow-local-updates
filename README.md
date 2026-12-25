@@ -8,7 +8,7 @@ internet data as possible. Download `everglow-sync.exe` from **Releases**.
 | `O` | **Online update:** from the official server, showing the download size first |
 | `L` | **LAN update:** from another PC, using no internet data |
 | `S` | **Serve:** let another PC update from this one |
-| `U` | **App update:** check for a newer `everglow-sync` and install it |
+| `U` | **App update:** install a newer `everglow-sync`, stable ones by default |
 
 ## LAN update
 
@@ -29,6 +29,10 @@ the game with `Wow.exe`.
 If an update stops partway, run it again before playing.
 
 ## Updating the app
+
+Releases marked "pre-release" on GitHub are experimental. By default the app
+only mentions them; set `update_channel = experimental` in the config to install
+them. It never downgrades.
 
 The app only checks when you press `U`, and shows the size and changes before
 downloading. It verifies the file's checksum, checks that it starts, then

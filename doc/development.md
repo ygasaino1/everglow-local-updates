@@ -27,7 +27,8 @@ After changing `assets/app.rc.in` or `assets/make_icon.py`, run
 ## Release
 
 The workflow tests and builds on Windows. Pushing a `v*` tag publishes a release
-(`v0.x` as pre-release). Tag only when the owner wants one.
+as a pre-release, which the app treats as experimental. The owner makes it
+stable by unticking "pre-release" on GitHub. Tag only when the owner wants one.
 
 Installed apps update themselves from these releases, so keep the asset names
 `everglow-sync.exe` and `SHA256SUMS.txt` and the `--version` output (the tag).

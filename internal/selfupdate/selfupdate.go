@@ -22,7 +22,7 @@ import (
 )
 
 // API is the releases list of the project.
-var API = "https://api.github.com/repos/ygasaino1/everglow-local-updates/releases?per_page=15"
+var API = "https://api.github.com/repos/ygasaino1/everglow-local-updates/releases?per_page=30"
 
 const (
 	asset = "everglow-sync.exe"
@@ -30,12 +30,14 @@ const (
 )
 
 type Release struct {
-	Version  string
-	Notes    string
-	Size     int64
-	url      string
-	sumsURL  string
-	Received int64 // bytes the check itself used
+	Version string
+	// Experimental is the pre-release label on GitHub.
+	Experimental bool
+	Notes        string
+	Size         int64
+	url          string
+	sumsURL      string
+	Received     int64 // bytes the check itself used
 }
 
 var versionRE = regexp.MustCompile(`^v?(\d+)\.(\d+)\.(\d+)(?:-(.+))?$`)
@@ -94,36 +96,38 @@ func get(ctx context.Context, url string) (*http.Response, error) {
 	return res, nil
 }
 
-// Latest returns the highest published release that has the needed files.
-// Pre-releases count, since every 0.x release is one.
-func Latest(ctx context.Context) (*Release, error) {
+// Available holds the highest usable release of each kind; either may be nil.
+type Available struct{ Stable, Experimental *Release }
+
+// Latest returns the highest published releases that have the needed files.
+func Latest(ctx context.Context) (found Available, err error) {
 	ctx, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
 	res, err := get(ctx, API)
 	if err != nil {
-		return nil, err
+		return found, err
 	}
 	defer res.Body.Close()
 	raw, err := io.ReadAll(io.LimitReader(res.Body, 4<<20))
 	if err != nil {
-		return nil, err
+		return found, err
 	}
 	var list []struct {
-		Tag    string `json:"tag_name"`
-		Body   string
-		Draft  bool
-		Assets []struct {
+		Tag        string `json:"tag_name"`
+		Body       string
+		Draft      bool
+		Prerelease bool
+		Assets     []struct {
 			Name string
 			Size int64
 			URL  string `json:"browser_download_url"`
 		}
 	}
 	if err := json.Unmarshal(raw, &list); err != nil {
-		return nil, fmt.Errorf("GitHub: %w", err)
+		return found, fmt.Errorf("GitHub: %w", err)
 	}
-	var best *Release
 	for _, r := range list {
-		c := &Release{Version: r.Tag, Notes: r.Body, Received: int64(len(raw))}
+		c := &Release{Version: r.Tag, Notes: r.Body, Experimental: r.Prerelease, Received: int64(len(raw))}
 		for _, a := range r.Assets {
 			switch a.Name {
 			case asset:
@@ -132,15 +136,38 @@ func Latest(ctx context.Context) (*Release, error) {
 				c.sumsURL = a.URL
 			}
 		}
-		if _, _, ok := parse(r.Tag); ok && !r.Draft && c.url != "" && c.sumsURL != "" &&
-			(best == nil || Newer(c.Version, best.Version)) {
-			best = c
+		if _, _, ok := parse(r.Tag); !ok || r.Draft || c.url == "" || c.sumsURL == "" {
+			continue
+		}
+		best := &found.Stable
+		if r.Prerelease {
+			best = &found.Experimental
+		}
+		if *best == nil || Newer(c.Version, (*best).Version) {
+			*best = c
 		}
 	}
-	if best == nil {
-		return nil, errors.New("no usable release found")
+	if found.Stable == nil && found.Experimental == nil {
+		return found, errors.New("no usable release found")
 	}
-	return best, nil
+	return found, nil
+}
+
+// Choose decides what to do with the newest stable and experimental versions
+// ("" if none). offer is the one to install, or "". other is a newer
+// experimental version that the stable channel only mentions, or "".
+func Choose(stable, experimental, current string, takeExperimental bool) (offer, other string) {
+	if Newer(stable, current) {
+		offer = stable
+	}
+	if Newer(experimental, current) && (offer == "" || Newer(experimental, offer)) {
+		if takeExperimental {
+			offer = experimental
+		} else {
+			other = experimental
+		}
+	}
+	return offer, other
 }
 
 func checksum(ctx context.Context, url string) (string, error) {

@@ -14,9 +14,14 @@ import (
 // appStatus is the menu's line about the app. It only reports what the last
 // check found: the menu never uses the network by itself.
 func appStatus(cfg settings) string {
+	offer, other := selfupdate.Choose(cfg.Stable, cfg.Experimental, version, takeExperimental)
 	switch {
-	case selfupdate.Newer(cfg.Latest, version):
-		return version + " · " + yellow + cfg.Latest + " is available, press U"
+	case offer != "" && offer == cfg.Experimental && offer != cfg.Stable:
+		return version + " · " + yellow + offer + " (experimental) is available, press U"
+	case offer != "":
+		return version + " · " + yellow + offer + " is available, press U"
+	case other != "":
+		return version + " · " + other + " exists (experimental)"
 	case cfg.Checked != "":
 		return version + " · checked " + cfg.Checked
 	}
@@ -27,20 +32,49 @@ func appStatus(cfg settings) string {
 // second result is true when the app should close because it was replaced.
 func updateApp() (string, bool) {
 	section = "App update"
-	show([]string{" Asking GitHub for the latest release …"}, "please wait")
-	release, err := selfupdate.Latest(context.Background())
+	show([]string{" Asking GitHub for releases …"}, "please wait")
+	found, err := selfupdate.Latest(context.Background())
 	if err != nil {
 		notice(red+"Check failed", err.Error())
 		return "", false
 	}
+	versionOf := func(r *selfupdate.Release) string {
+		if r == nil {
+			return ""
+		}
+		return r.Version
+	}
 	cfg := loadSettings()
-	cfg.Latest, cfg.Checked = release.Version, time.Now().Format("2006-01-02")
+	cfg.Stable, cfg.Experimental = versionOf(found.Stable), versionOf(found.Experimental)
+	cfg.Checked = time.Now().Format("2006-01-02")
 	saveSettings(cfg)
 
-	info := []string{field("Installed", version), field("Latest", release.Version)}
-	if !selfupdate.Newer(release.Version, version) {
-		notice(green+"You are up to date", "Installed "+version+", latest release "+release.Version+".")
+	channel := "stable"
+	if takeExperimental {
+		channel = "experimental"
+	}
+	offer, other := selfupdate.Choose(cfg.Stable, cfg.Experimental, version, takeExperimental)
+	if offer == "" {
+		lines := []string{"Installed " + version + ". Nothing newer on the " + channel + " channel."}
+		if other != "" {
+			lines = append(lines, other+" is available but experimental: its author has not marked it as a stable release yet.",
+				"To get it, set update_channel = experimental in "+configName+" and start the app again.")
+		}
+		notice(green+"No update", lines...)
 		return "", false
+	}
+	release := found.Stable
+	if release == nil || release.Version != offer {
+		release = found.Experimental
+	}
+	kind := green + "stable"
+	if release.Experimental {
+		kind = yellow + "experimental, not yet marked as a stable release"
+	}
+	info := []string{field("Installed", version), field("Offered", release.Version),
+		field("Release type", kind), field("Channel", channel)}
+	if other != "" {
+		info = append(info, field("Also exists", other+" (experimental)"))
 	}
 	info = append(info, field("To download", bold+size(release.Size)))
 	label := "What changed"

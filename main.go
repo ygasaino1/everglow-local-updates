@@ -62,7 +62,8 @@ func main() {
 
 type settings struct {
 	Host, Code, Target, Shared string
-	Latest, Checked            string // result of the last app update check
+	// Results of the last app update check.
+	Stable, Experimental, Checked string
 }
 
 func settingsPath() string {
