@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -145,6 +146,37 @@ func SafePath(p string) error { return safePath(p) }
 
 // WriteAtomic replaces a file through a synced temporary file.
 func WriteAtomic(path string, data []byte) error { return writeAtomic(path, data) }
+
+// LauncherDoc ends errors that a changed launcher or release can cause.
+const LauncherDoc = " (see doc/launcher-dependency.md)"
+
+// CheckLauncherState fails if the launcher's state files exist in a form this
+// build does not fully understand, since rewriting them would lose data.
+func CheckLauncherState(root string) error {
+	strict := func(name string, v any) error {
+		raw, err := os.ReadFile(statePath(root, name))
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil
+		}
+		if err == nil {
+			d := json.NewDecoder(bytes.NewReader(bytes.TrimPrefix(raw, []byte("\xef\xbb\xbf"))))
+			d.DisallowUnknownFields()
+			err = d.Decode(v)
+		}
+		if err != nil {
+			return fmt.Errorf("%s is not in the expected format, so nothing was changed: %w%s",
+				statePath(root, name), err, LauncherDoc)
+		}
+		return nil
+	}
+	if err := strict("hashes.json", &Manifest{}); err != nil {
+		return err
+	}
+	return strict("installed.json", &struct {
+		Version     string `json:"version"`
+		CompletedAt string `json:"completedAt"`
+	}{})
+}
 
 // ReadHashes returns a folder's hashes.json, or an empty manifest.
 func ReadHashes(root string) Manifest {

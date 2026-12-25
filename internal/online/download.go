@@ -166,7 +166,7 @@ func (s Server) fetch(ctx context.Context, b Blob, f *os.File, h hash.Hash, have
 	case res.StatusCode >= 500 || res.StatusCode == http.StatusTooManyRequests:
 		return errors.New(res.Status)
 	default:
-		return permanent{errors.New("server: " + res.Status)}
+		return permanent{fmt.Errorf("GET %s: %s%s", req.URL, res.Status, core.LauncherDoc)}
 	}
 	buf := make([]byte, 256<<10)
 	flushed := *have

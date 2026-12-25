@@ -10,18 +10,19 @@ has **not** been analyzed.
 
 ## Assumptions and where they live
 
-| Assumption | Code |
+| Assumption | File |
 |---|---|
-| Server URL, `/manifest.json`, `/files/<sha256>` | `internal/online/manifest.go`, `download.go` |
-| Envelope `{payload, signature}`, both base64 | `manifest.go` `parse` |
-| RSA-3072, PKCS#1 v1.5, SHA-256 over the decoded payload, e=65537 | `manifest.go` (`keyModulus`) |
-| `schema` 1, `clientBuild` 12340, `realm` `Everglow` | `manifest.go` `parse` |
-| `files[]`: `path`, `size`, `sha256`, `kind`, `deltas[]` (`fromSha256`, `fromSize`, `sha256`, `size`) | `manifest.go` |
-| `retiredArchives[]`, `retiredDocumentation[]`: `path`, `versions[]` | `manifest.go`, `update.go` |
-| Diff format `EGD1` | `egd.go` |
+| Server URL, `/manifest.json` | `internal/online/manifest.go` |
+| `/files/<sha256>` and `Range` | `internal/online/download.go` |
+| Envelope `{payload, signature}`, both base64 | `internal/online/manifest.go` (`parse`) |
+| RSA-3072, PKCS#1 v1.5, SHA-256 over the decoded payload, e=65537 | `internal/online/manifest.go` (`keyModulus`) |
+| `schema` 1, `clientBuild` 12340, `realm` `Everglow` | `internal/online/manifest.go` (`parse`) |
+| `files[]`: `path`, `size`, `sha256`, `kind`, `deltas[]` (`fromSha256`, `fromSize`, `sha256`, `size`) | `internal/online/manifest.go` |
+| `retiredArchives[]`, `retiredDocumentation[]`: `path`, `versions[]` | `internal/online/update.go` |
+| Diff format `EGD1` | `internal/online/egd.go` |
 | `hashes.json`: `{path: {size, ticks, sha256}}`, ticks = .NET UTC ticks of the modification time | `internal/core/manifest.go` |
-| `installed.json`: `{version, completedAt}` | `update.go` |
-| `transaction.json` exists while a launcher update is unfinished | `update.go`, `core` |
+| `installed.json`: `{version, completedAt}` | `internal/online/update.go`, checked in `internal/core/manifest.go` |
+| `transaction.json` exists while a launcher update is unfinished | `internal/online/update.go`, `internal/core/manifest.go` |
 
 **EGD1:** `"EGD1"`, int64 new size, then spans until that size is reached: one
 operation byte, int64 length, then int64 offset into the old file (0 = copy) or
@@ -29,14 +30,19 @@ the literal bytes (1). Little-endian. No trailing data.
 
 ## When something breaks
 
-| Symptom | Likely cause | What to do |
-|---|---|---|
-| "signature is invalid" | key rotated, or tampering | Never bypass. Compare with a new launcher (below) |
-| "unsupported release format" | `schema`, build or realm changed | Read the new payload before widening the check |
-| "rebuilding failed" | new diff format or changed local file | Next check offers the full file. Compare `EGD` magic and layout |
-| 404 or redirect from the server | paths or host moved | Check the strings in a new launcher |
-| Launcher redownloads or ignores our update | `hashes.json` or `installed.json` format changed | Compare with files a new launcher writes |
-| Updates succeed but the game misbehaves | new install steps in the launcher | Diff its `InstallRelease` and `Check` |
+Start from the owner's `everglow-sync.log` (beside the `.exe`).
+
+| Message contains | Likely cause | File to edit | What to do |
+|---|---|---|---|
+| "signature is invalid" | key rotated, or tampering | `internal/online/manifest.go` | Never bypass. Compare with a new launcher (below) |
+| "unsupported release format" | the named field changed | `internal/online/manifest.go` | Read the new payload before widening the check |
+| "cannot read the release list" | envelope or JSON types changed | `internal/online/manifest.go` | Inspect the raw response |
+| "rebuilding failed" | new diff format, or changed local file | `internal/online/egd.go` | The message gives the reason |
+| "is not in the expected format" | `hashes.json` or `installed.json` changed | `internal/core/manifest.go` | Compare with files a new launcher writes, then update reading and writing together |
+| "GET %s: %s" (shown with the URL and status) | paths or host moved | `internal/online/download.go` | Check the strings in a new launcher |
+
+Without any message: if the launcher redownloads our update, compare the state
+files; if the game misbehaves, compare the launcher's `InstallRelease` and `Check`.
 
 Extra JSON fields are ignored, so additions do not fail loudly. Check for new
 ones when behavior differs.

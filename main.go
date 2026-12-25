@@ -233,6 +233,9 @@ func drainKeys() {
 
 // notice shows a message; it returns false if the user wants to quit.
 func notice(title string, text ...string) bool {
+	if strings.HasPrefix(title, red) {
+		logError(section, strings.TrimPrefix(title, red)+": "+strings.Join(text, " "))
+	}
 	lines := []string{" " + bold + title, ""}
 	for _, t := range text {
 		for _, l := range wrap(t, frameWidth()-2) {
@@ -365,7 +368,7 @@ func serve(dir string) string {
 
 	var mu sync.Mutex
 	var logs []string
-	server := &lan.Server{Root: dir, Code: code, Log: func(m string) {
+	server := &lan.Server{Root: dir, Code: code, Fail: func(m string) { logError("Serve", m) }, Log: func(m string) {
 		mu.Lock()
 		defer mu.Unlock()
 		logs = append(logs, time.Now().Format("15:04:05 ")+m)
@@ -461,7 +464,8 @@ func checkTarget(dir string) error {
 		}
 	}
 	for _, e := range list {
-		if p := filepath.Join(dir, e.Name()); !isSelf(p) && !(e.Name() == configName && dir == exeDir()) {
+		ours := dir == exeDir() && (e.Name() == configName || e.Name() == logName)
+		if !ours && !isSelf(filepath.Join(dir, e.Name())) {
 			return errors.New("not a game folder and not empty")
 		}
 	}

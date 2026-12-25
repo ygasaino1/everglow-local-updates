@@ -7,6 +7,7 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 )
@@ -45,10 +46,18 @@ func rebuild(ctx context.Context, old, diff, out string, size int64, tick func(i
 	}
 	defer d.Close()
 	r := bufio.NewReaderSize(d, 1<<20)
+	bad := func(format string, a ...any) (string, error) {
+		return "", fmt.Errorf("%w: "+format, append([]any{errBadDelta}, a...)...)
+	}
 	var head [12]byte
-	if _, err := io.ReadFull(r, head[:]); err != nil || string(head[:4]) != "EGD1" ||
-		int64(binary.LittleEndian.Uint64(head[4:])) != size {
-		return "", errBadDelta
+	if _, err := io.ReadFull(r, head[:]); err != nil {
+		return bad("shorter than its header")
+	}
+	if string(head[:4]) != "EGD1" {
+		return bad("format is %q, only \"EGD1\" is supported", head[:4])
+	}
+	if n := int64(binary.LittleEndian.Uint64(head[4:])); n != size {
+		return bad("builds %d bytes, the manifest says %d", n, size)
 	}
 	dst, err := os.Create(out)
 	if err != nil {
@@ -66,21 +75,21 @@ func rebuild(ctx context.Context, old, diff, out string, size int64, tick func(i
 	for done := int64(0); done < size; {
 		op, err := r.ReadByte()
 		if err != nil {
-			return "", errBadDelta
+			return bad("ends after %d of %d bytes", done, size)
 		}
 		n, err := int64le()
 		if err != nil || n <= 0 || n > size-done {
-			return "", errBadDelta
+			return bad("invalid span length %d at output byte %d", n, done)
 		}
 		var from io.Reader = r
 		if op == 0 {
 			off, err := int64le()
 			if err != nil || off < 0 || off > st.Size() || n > st.Size()-off {
-				return "", errBadDelta
+				return bad("copies %d bytes at %d from an old file of %d bytes", n, off, st.Size())
 			}
 			from = io.NewSectionReader(src, off, n)
 		} else if op != 1 {
-			return "", errBadDelta
+			return bad("unknown operation %d at output byte %d", op, done)
 		}
 		for left := n; left > 0; {
 			m, err := io.ReadFull(cancelReader{ctx, from}, buf[:min(left, int64(len(buf)))])
@@ -88,7 +97,7 @@ func rebuild(ctx context.Context, old, diff, out string, size int64, tick func(i
 				if ctx.Err() != nil {
 					return "", ctx.Err()
 				}
-				return "", errBadDelta
+				return bad("data ends early at output byte %d", done)
 			}
 			if _, err := w.Write(buf[:m]); err != nil {
 				return "", err
@@ -99,7 +108,7 @@ func rebuild(ctx context.Context, old, diff, out string, size int64, tick func(i
 		}
 	}
 	if _, err := r.ReadByte(); err != io.EOF {
-		return "", errBadDelta
+		return bad("has extra data after the last span")
 	}
 	if err := dst.Sync(); err != nil {
 		return "", err

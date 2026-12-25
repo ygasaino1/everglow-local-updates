@@ -41,6 +41,7 @@ type Server struct {
 	Root string
 	Code string
 	Log  func(string)
+	Fail func(string) // optional: also receives errors
 
 	index sync.Mutex // one file is chunked at a time
 	guess sync.Mutex // slows down code guessing
@@ -120,6 +121,9 @@ func (s *Server) Prepare(ctx context.Context) {
 		}
 		if _, err := s.chunks(ctx, p, src.Files[p]); err != nil && ctx.Err() == nil {
 			s.Log(err.Error())
+			if s.Fail != nil {
+				s.Fail(err.Error())
+			}
 			s.track.finish(p) // it cannot be indexed; do not count it as left
 		}
 	}

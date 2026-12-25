@@ -35,6 +35,11 @@ downloading. It verifies the file's checksum, checks that it starts, then
 replaces itself. The checksum does not prove who published a release: protect
 write access to the repository.
 
+## When something fails
+
+Errors are also written to `everglow-sync.log` beside the `.exe`. It can contain
+folder paths, but no pairing code.
+
 ## Settings
 
 `everglow-sync.config` is created beside the `.exe`: `delta_min_mb`,

@@ -244,3 +244,24 @@ func TestBrokenDiffFallsBackToFullFile(t *testing.T) {
 		t.Fatal("wrong content")
 	}
 }
+
+func TestUnknownLauncherStateStops(t *testing.T) {
+	for name, body := range map[string]string{
+		"hashes.json":    `{"a":{"size":1,"ticks":1,"sha256":"x","added":true}}`,
+		"installed.json": `{"version":"1","channel":"new"}`,
+	} {
+		s, _, game, _ := setup(t)
+		write(t, game, core.StateDir+"/"+name, []byte(body))
+		r, _, err := s.Manifest(context.Background(), game)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = Scan(context.Background(), s, r, game, false, func(int, int, string) {})
+		if err == nil || !strings.Contains(err.Error(), name) {
+			t.Fatal(name, err)
+		}
+		if got, _ := os.ReadFile(full(game, core.StateDir+"/"+name)); string(got) != body {
+			t.Fatal("changed")
+		}
+	}
+}

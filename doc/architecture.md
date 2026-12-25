@@ -7,6 +7,7 @@
 | `menu.go` | First screen |
 | `appupdate.go`, `internal/selfupdate/` | The app updating itself from GitHub releases |
 | `ui.go`, `fuzzy.go` | Shared screen layout, keys, list widget, `/` filter |
+| `errorlog.go` | `everglow-sync.log` |
 | `config.go` | `everglow-sync.config` |
 | `console_windows.go` | Console modes, disk space, sleep, process check |
 | `console_other.go` | Stubs for building and testing on Linux |

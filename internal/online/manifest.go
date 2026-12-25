@@ -100,29 +100,40 @@ func isHash(s string) bool {
 func (s Server) parse(envelope []byte) (*Release, error) {
 	var env struct{ Payload, Signature []byte }
 	if err := json.Unmarshal(envelope, &env); err != nil {
-		return nil, fmt.Errorf("manifest: %w", err)
+		return nil, fmt.Errorf("cannot read the release list: %w%s", err, core.LauncherDoc)
 	}
 	sum := sha256.Sum256(env.Payload)
 	if rsa.VerifyPKCS1v15(s.Key, crypto.SHA256, sum[:], env.Signature) != nil {
-		return nil, errors.New("the manifest signature is invalid; nothing was changed. The launcher's key may have changed")
+		return nil, errors.New("the manifest signature is invalid; nothing was changed. The launcher's key may have changed" + core.LauncherDoc)
 	}
 	var r Release
 	if err := json.Unmarshal(bytes.TrimPrefix(env.Payload, []byte("\xef\xbb\xbf")), &r); err != nil {
-		return nil, fmt.Errorf("manifest: %w", err)
+		return nil, fmt.Errorf("cannot read the release list: %w%s", err, core.LauncherDoc)
 	}
-	if r.Schema != 1 || r.ClientBuild != 12340 || r.Realm != "Everglow" || r.Version == "" || len(r.Files) == 0 {
-		return nil, errors.New("unsupported release format")
+	var wrong []string
+	expect := func(name string, got, want any) {
+		if got != want {
+			wrong = append(wrong, fmt.Sprintf("%s is %v, expected %v", name, got, want))
+		}
+	}
+	expect("schema", r.Schema, 1)
+	expect("clientBuild", r.ClientBuild, 12340)
+	expect("realm", r.Realm, "Everglow")
+	expect("has a version", r.Version != "", true)
+	expect("has files", len(r.Files) > 0, true)
+	if len(wrong) > 0 {
+		return nil, fmt.Errorf("unsupported release format: %s%s", strings.Join(wrong, "; "), core.LauncherDoc)
 	}
 	for _, f := range r.Files {
 		if err := core.SafePath(f.Path); err != nil {
 			return nil, err
 		}
 		if !isHash(f.SHA256) || f.Size < 0 {
-			return nil, fmt.Errorf("bad manifest entry: %s", f.Path)
+			return nil, fmt.Errorf("bad manifest entry %s: size %d, sha256 %q%s", f.Path, f.Size, f.SHA256, core.LauncherDoc)
 		}
 		for _, d := range f.Deltas {
 			if !isHash(d.SHA256) || d.Size <= 0 {
-				return nil, fmt.Errorf("bad delta entry: %s", f.Path)
+				return nil, fmt.Errorf("bad delta entry for %s: size %d, sha256 %q%s", f.Path, d.Size, d.SHA256, core.LauncherDoc)
 			}
 		}
 	}
@@ -167,7 +178,7 @@ func (s Server) Manifest(ctx context.Context, game string) (*Release, int64, err
 		return old, 0, nil
 	}
 	if res.StatusCode != http.StatusOK {
-		return nil, 0, fmt.Errorf("manifest: %s", res.Status)
+		return nil, 0, fmt.Errorf("GET %s: %s%s", req.URL, res.Status, core.LauncherDoc)
 	}
 	wire, err := io.ReadAll(io.LimitReader(res.Body, 32<<20))
 	if err != nil {

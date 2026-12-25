@@ -50,6 +50,10 @@ func ticks(t time.Time) int64 { return t.Unix()*1e7 + int64(t.Nanosecond())/100 
 // file whose size and time still match it, unless repair is set.
 func Scan(ctx context.Context, s Server, r *Release, game string, repair bool,
 	progress func(done, total int, path string)) (*Plan, error) {
+	// hashes.json and installed.json will be rewritten: understand them first.
+	if err := core.CheckLauncherState(game); err != nil {
+		return nil, err
+	}
 	p := &Plan{Server: s, Game: game, Release: r, Hashes: core.ReadHashes(game)}
 	current := map[string]bool{}
 
@@ -198,7 +202,7 @@ func Discard(game string, b Blob) {
 // stopped at any point and run again after a new Scan.
 func Apply(ctx context.Context, p *Plan, report func(Progress)) error {
 	if _, err := os.Stat(full(p.Game, core.StateDir+"/transaction.json")); err == nil {
-		return errors.New("the launcher has an unfinished update; open the launcher once to let it recover")
+		return errors.New("the launcher has an unfinished update; open the launcher once to let it recover" + core.LauncherDoc)
 	}
 	var downloads []Change
 	var all int64
@@ -284,7 +288,8 @@ func Apply(ctx context.Context, p *Plan, report func(Progress)) error {
 			tmp := full(p.Game, Dir+"/rebuild/"+c.File.SHA256+".tmp")
 			sum, err := rebuild(ctx, dst, from, tmp, c.File.Size, func(n int64) { step(n, "rebuilding") })
 			if err == nil && sum != c.File.SHA256 {
-				err = errBadDelta
+				err = fmt.Errorf("%w: the result has SHA-256 %.16s, expected %.16s; the old file may differ from what was recorded",
+					errBadDelta, sum, c.File.SHA256)
 			}
 			if err != nil {
 				_ = os.Remove(tmp)
@@ -294,7 +299,7 @@ func Apply(ctx context.Context, p *Plan, report func(Progress)) error {
 					delete(p.Hashes, c.Path)
 					_ = save()
 					remember(p.Game, c.Delta.SHA256)
-					return fmt.Errorf("%s: rebuilding failed; check again to get the full file", c.Path)
+					return fmt.Errorf("%s: rebuilding failed: %w. Check again to get the full file%s", c.Path, err, core.LauncherDoc)
 				}
 				return err
 			}
