@@ -10,8 +10,8 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/ygasaino1/everglow-local-updates/internal/core"
-	"github.com/ygasaino1/everglow-local-updates/internal/online"
+	"github.com/ygasaino1/everpatch/internal/core"
+	"github.com/ygasaino1/everpatch/internal/online"
 )
 
 // updateOnline updates this PC from the official server.

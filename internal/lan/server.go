@@ -19,7 +19,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/ygasaino1/everglow-local-updates/internal/core"
+	"github.com/ygasaino1/everpatch/internal/core"
 )
 
 // Port is used for HTTP (TCP) and discovery (UDP).

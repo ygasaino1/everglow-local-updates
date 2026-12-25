@@ -15,9 +15,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/ygasaino1/everglow-local-updates/internal/core"
-	"github.com/ygasaino1/everglow-local-updates/internal/lan"
-	"github.com/ygasaino1/everglow-local-updates/internal/selfupdate"
+	"github.com/ygasaino1/everpatch/internal/core"
+	"github.com/ygasaino1/everpatch/internal/lan"
+	"github.com/ygasaino1/everpatch/internal/selfupdate"
 )
 
 // version is set by the release build.

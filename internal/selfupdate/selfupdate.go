@@ -22,7 +22,7 @@ import (
 )
 
 // API is the releases list of the project.
-var API = "https://api.github.com/repos/ygasaino1/everglow-local-updates/releases?per_page=30"
+var API = "https://api.github.com/repos/ygasaino1/everpatch/releases?per_page=30"
 
 const (
 	asset = "everglow-sync.exe"

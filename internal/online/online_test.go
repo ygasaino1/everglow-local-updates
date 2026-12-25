@@ -20,7 +20,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ygasaino1/everglow-local-updates/internal/core"
+	"github.com/ygasaino1/everpatch/internal/core"
 )
 
 func sum(b []byte) string { return fmt.Sprintf("%x", sha256.Sum256(b)) }

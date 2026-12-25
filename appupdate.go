@@ -8,7 +8,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/ygasaino1/everglow-local-updates/internal/selfupdate"
+	"github.com/ygasaino1/everpatch/internal/selfupdate"
 )
 
 // appStatus is the menu's line about the app. It only reports what the last

@@ -1,4 +1,6 @@
-# everglow-local-updates
+# everpatch
+
+`everpatch` is the project; the app it builds is `everglow-sync.exe`.
 
 Keeps a World of Warcraft "Everglow" folder up to date while spending as little
 internet data as possible. Download `everglow-sync.exe` from **Releases**.

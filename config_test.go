@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ygasaino1/everglow-local-updates/internal/core"
-	"github.com/ygasaino1/everglow-local-updates/internal/lan"
+	"github.com/ygasaino1/everpatch/internal/core"
+	"github.com/ygasaino1/everpatch/internal/lan"
 )
 
 func TestConfig(t *testing.T) {

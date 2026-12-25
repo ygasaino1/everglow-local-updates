@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/ygasaino1/everglow-local-updates/internal/core"
+	"github.com/ygasaino1/everpatch/internal/core"
 )
 
 // Idle is how long a transfer may stall before it is abandoned and retried.
